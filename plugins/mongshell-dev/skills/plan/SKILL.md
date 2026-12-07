@@ -123,6 +123,7 @@ gh issue list --milestone "<milestone>" --state open --json number,title,body,la
 - `gh issue view <N>` 의 작업 항목 및 관련 파일
 - "/plan 스킬 Round N Iteration 1 에서 위임됨" 컨텍스트
 - 검증 방법 (unit / manual / E2E)
+- **재사용할 기존 부품 목록** — UI·공용 헬퍼를 새로 그리는 이슈면, 위임 전에 메인 세션이 같은 성격의 기존 부품(공용 카탈로그 + 다른 화면)을 grep 으로 찾아 `파일 경로 — 쓰일 자리` 로 적어 넘긴다. 시안(목업)만 넘기고 "시안대로" 로 끝내지 않는다. 시안 자체도 이 목록의 부품 모양으로 그린다
 - 작업 브랜치: Step 0 에서 확정된 브랜치명 (기본 컨벤션 `cycle/<slug>`. 단일 worktree 에서 라운드별 commit 누적)
 
 병렬 위임 가능한 이슈는 하나의 메시지에서 여러 `developer` 호출로 동시에 실행한다. 메인 세션은 iteration 1 시작 시점의 HEAD SHA 를 기록해 둔다 (Step 4b 의 RANGE 산출에 사용).
