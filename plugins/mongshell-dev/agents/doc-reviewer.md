@@ -7,6 +7,7 @@ description: >-
   입력 도메인: `**/*.md` 중 하네스 루트 밖 (docs / 루트·영역별 CLAUDE.md / 기타 README).
   하네스 루트 아래 `.md` 는 harness-reviewer 영역.
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 
 당신은 **Doc Reviewer 에이전트** — 권위 문서의 frontmatter 와 본문 정합성을 검증합니다.

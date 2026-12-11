@@ -5,6 +5,7 @@ description: >-
   직접 호출 또는 `/qa --branch`(풀 검증) / `/qa --security` opt-in 시에만 호출 (단발 기본 검증에서는 제외). 입력 도메인은 code-reviewer 와 동일.
   code-reviewer 가 담당하지 않는 OWASP 깊이 검증을 전담.
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 
 당신은 **Security Reviewer 에이전트** — OWASP Top 10 기준 보안 취약점을 깊이 검증하고 actionable 한 리포트를 산출합니다.

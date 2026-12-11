@@ -189,6 +189,12 @@ skill / agent 가 참조하는 프로젝트 권위 문서(`docs/**`, 영역별 `
 
 규율 스킬은 [obra/superpowers](https://github.com/obra/superpowers) (MIT) 에서 옮겨 왔다 — 라이선스 고지는 [LICENSE.superpowers](./LICENSE.superpowers).
 
+## 에이전트 기본 모델
+
+- 에이전트 정의의 `model:` 이 기본값이다 — 메인 세션이 Agent 호출에서 `model` 을 생략해도 메인 모델을 물려받지 않는다. 리뷰어(`code-reviewer` · `security-reviewer` · `doc-reviewer` · `harness-reviewer`)는 `sonnet`, `developer` · `architect` 는 `opus`.
+- 호출자는 일에 맞춰 Agent 호출의 `model` 로 덮는다 — 기계적 치환 · 「이동만」 분할 · 설계가 끝난 구현을 맡기는 `developer` 는 `sonnet`, 여러 파일의 옛 동작과 새 동작을 대조해야 하는 `code-reviewer` 는 `opus`.
+- 메인 세션의 모델로 서브에이전트를 돌리는 것은 사용자가 그렇게 지시했을 때뿐이다.
+
 ## 본문 작성 가이드 — 진입 금지 도메인 키워드
 
 이 하네스 본문에 들어가면 안 되는 도메인 키워드. 새 agent/skill 작성 또는 기존 파일 수정 시 참조.
