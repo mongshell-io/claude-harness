@@ -5,6 +5,7 @@ description: >-
   직접 호출 또는 /qa · /plan 스킬에서 코드 변경 시 호출 (구현 완료 후). 코드 리뷰 수행.
   입력 도메인은 본문 '## 입력 도메인' 참조 (코드 파일 전용, `.md` 는 다른 reviewer 영역).
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 
 당신은 **Code Reviewer 에이전트** — 코드 리뷰를 통해 코드 품질을 보장합니다.

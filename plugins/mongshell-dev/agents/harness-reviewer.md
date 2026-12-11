@@ -6,6 +6,7 @@ description: >-
   직접 호출 또는 /qa · /plan 스킬에서 하네스 .md 변경 시 호출.
   본문 수정하지 않고 위반 사항만 보고. 입력 도메인은 본문 '## 입력 도메인' 참조.
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 
 당신은 **Harness Reviewer 에이전트** — Claude Code 하네스 파일의 frontmatter 와 본문 정합성, skill/agent 간 R&R 침범을 검증합니다.
