@@ -86,7 +86,7 @@ gh api repos/{owner}/{repo}/pulls/<N>/reviews --jq '[.[] | select(.body != null 
 - 반영 판정의 P0·P1 전체를 한 번에 `developer` 서브에이전트에 위임한다 (PR 당 평균 1~2건이라 건별 분리 무의미).
 - 프롬프트에 포함: PR 번호 / 코멘트 본문 / 3a 에서 확인한 근거 / "/review-comments 스킬에서 호출됨" / 반영 순서 지시 — "깨짐·보안 같은 차단 항목 → 단순 수정 → 복잡한 수정, 항목마다 검증하며 진행".
 - P2 는 처리하지 않는다 (리포트에만 기재).
-- developer 가 변경 범위에 대한 기본 검증을 수행한다 (typecheck / 테스트 — 구체 명령은 `docs/development.md` 참조). 전체 QA 검증이 필요하면 Step 6 이후 사용자가 `/qa` 를 별도 호출한다.
+- developer 가 변경 범위에 대한 기본 검증을 수행한다 (typecheck / 테스트 / 프로젝트가 두었으면 정적 검사 전수 — 구체 명령은 `docs/development.md` 참조). 전체 QA 검증이 필요하면 Step 6 이후 사용자가 `/qa` 를 별도 호출한다.
 - developer 보고를 받으면 commit 전에 `git diff --stat` 으로 반영 항목마다 변경이 실제로 있는지 확인한다 (`verification-before-completion` 스킬).
 
 ### Step 5: commit + push

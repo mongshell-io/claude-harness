@@ -114,7 +114,7 @@ flowchart LR
 
 ## 검증 명령 실행 책임
 
-- `<typecheck-cmd>` / `<test-cmd>` / `<lint-cmd>` / `<build-cmd>` 등 toolchain 검증 명령의 **실행**은 caller(오케스트레이션 레이어: `/qa`, `/plan` 등)가 bash로 수행.
+- `<typecheck-cmd>` / `<test-cmd>` / `<lint-cmd>` / `<static-check-cmd>` / `<build-cmd>` 등 toolchain 검증 명령의 **실행**은 caller(오케스트레이션 레이어: `/qa`, `/plan` 등)가 bash로 수행.
 - reviewer 에이전트(code-reviewer, security-reviewer 등)는 검증 명령을 직접 실행하지 않고 코드 리뷰만 수행. 실행 결과(P0)는 caller가 종합.
 - 구체 명령의 권위 = `docs/development.md` 또는 영역별 `CLAUDE.md`.
 
