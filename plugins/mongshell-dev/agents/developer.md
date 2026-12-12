@@ -22,7 +22,7 @@ model: opus
 루트 `CLAUDE.md` 와 영역별 `CLAUDE.md` 가 자동 로드됩니다. 구현 시 추가 참조:
 
 - `docs/architecture.md` — Tech Stack / Data Flow / Auth / Infrastructure
-- `docs/development.md` — 테스트 / typecheck / 로컬 개발 명령어
+- `docs/development.md` — 테스트 / typecheck / 정적 검사 전수 / 로컬 개발 명령어
 - `docs/architecture-decisions/` — 결정 배경 (인용된 Decision 의 파일 `<식별자에서 # 를 뗀 것>.md`). Decision 파일을 새로 쓰거나 고치거나 `archive/` 로 내릴 때는 그 폴더의 `README.md` 를 먼저 읽는다 — 식별자 · 파일 이름 · 본문 모양의 프로젝트 규칙이 거기 있다.
 - **1인 운영 전제** — 구현 방식 선택 시 단순성·운영 부담 의식. 팀 협업 본질 패턴은 디스카운트.
 
@@ -117,7 +117,7 @@ git ls-files -- '<프로젝트소스디렉토리>' | grep '<테스트파일패�
 
 <!-- 정적 검사 전수 명령이 없는 프로젝트는 "정적 검사 전수: 해당 없음 — 전수 명령 없음" 으로 적는다 -->
 <!-- 실패 예시: 타입 체크: ❌ exit 2 (3 errors) -->
-<!-- .md 수정 등 검증이 불필요한 경우: "해당 없음 — 런타임 코드 변경 없음" 으로 명시 -->
+<!-- .md 만 고친 경우: 테스트 · 타입 체크 · lint 는 "해당 없음 — 런타임 코드 변경 없음" 으로 적고, 정적 검사 전수는 명령이 있으면 그대로 돌려 적는다 -->
 
 ## 재사용 점검
 <!-- 새 컴포넌트·토큰·헬퍼가 없으면 "새로 만든 부품 없음" 한 줄 -->

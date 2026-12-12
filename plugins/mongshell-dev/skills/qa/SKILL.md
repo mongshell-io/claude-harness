@@ -110,7 +110,7 @@ git diff $RANGE --name-only | grep -E '<ui-path-pattern>' > "$QA_TMP/ui-changed.
 | doc-reviewer | `$QA_TMP/doc-domain.txt` 비어있지 않음 | 동일 | — |
 | harness-reviewer | `$QA_TMP/harness-domain.txt` 비어있지 않음 | 동일 | — |
 
-- **정적 검사 전수의 조건**: 프로젝트가 CI 에서 전수로 돌리는 정적 검사 명령(`<static-check-cmd>`)을 두었으면 변경이 있는 한 항상 실행한다 — 문서만 바뀐 변경에서도 돈다(정적 검사가 문서 링크 · 색인 정합도 보기 때문). 명령의 권위는 프로젝트의 `docs/development.md` 이고, 명령이 없으면 스킵한다.
+- **정적 검사 전수의 조건**: 프로젝트가 CI 에서 전수로 돌리는 정적 검사 명령(`<static-check-cmd>`)을 두었으면 변경이 있는 한 항상 실행한다 — 문서만 바뀐 변경에서도 돈다(프로젝트 정적 검사가 문서도 대상으로 삼을 수 있어서). 명령의 권위는 프로젝트의 `docs/development.md` 이고, 명령이 없으면 스킵한다.
 - **DB schema 경로 변경 여부**: 변경 파일 목록에 DB schema 경로(권위: DB 영역 CLAUDE.md — 구체 경로 패턴은 해당 문서 참조)가 포함되면 schema 정합성 검사를 실행 목록에 추가한다. schema 정합성은 (a) 마이그레이션 dirty + (b) ERD 산출물 staleness 두 검사를 함께 수행한다 (구체 명령·경로 권위: 동일 CLAUDE.md).
 - **harness-core 마커 정합의 조건**: 루트 `CLAUDE.md` 에 `harness-core` 마커가 있으면 실행한다 — 이번 diff 와 무관하다. 낡음은 내 변경이 아니라 정본(`${CLAUDE_PLUGIN_ROOT}/references/claude-md-core.md`) 갱신으로 발생하기 때문이다. 마커가 없는 프로젝트(코어 블록 미삽입)는 스킵된다.
 
