@@ -99,6 +99,7 @@ git diff $RANGE --name-only | grep -E '<ui-path-pattern>' > "$QA_TMP/ui-changed.
 | 검증 | 기본(단발) | `--branch` | opt-in |
 |------|-----------|-----------|--------|
 | typecheck / test / lint | 코드 파일 변경 있음 | 코드 파일 변경 있음 | — |
+| 정적 검사 전수 | 변경 있음 (코드 · 문서 무관) + 프로젝트가 전수 명령을 둠 | 동일 | — |
 | build | **제외** | 코드 파일 변경 있음 | `--build` 지정 시 |
 | **schema 정합성** | **DB schema 경로 변경 있음** | **DB schema 경로 변경 있음** | — | <!-- ERD 산출물 검사: <db-erd-cmd> 실패 시 P0. 규약 권위: DB 영역 CLAUDE.md -->
 | **harness-core 마커 정합** | **루트 `CLAUDE.md` 에 마커 존재 시 항상** (변경 여부 무관) | **동일** | — | <!-- 정본이 바뀌면 내 diff 와 무관하게 낡는다 -->
@@ -109,6 +110,7 @@ git diff $RANGE --name-only | grep -E '<ui-path-pattern>' > "$QA_TMP/ui-changed.
 | doc-reviewer | `$QA_TMP/doc-domain.txt` 비어있지 않음 | 동일 | — |
 | harness-reviewer | `$QA_TMP/harness-domain.txt` 비어있지 않음 | 동일 | — |
 
+- **정적 검사 전수의 조건**: 프로젝트가 CI 에서 전수로 돌리는 정적 검사 명령(`<static-check-cmd>`)을 두었으면 변경이 있는 한 항상 실행한다 — 문서만 바뀐 변경에서도 돈다(프로젝트 정적 검사가 문서도 대상으로 삼을 수 있어서). 명령의 권위는 프로젝트의 `docs/development.md` 이고, 명령이 없으면 스킵한다.
 - **DB schema 경로 변경 여부**: 변경 파일 목록에 DB schema 경로(권위: DB 영역 CLAUDE.md — 구체 경로 패턴은 해당 문서 참조)가 포함되면 schema 정합성 검사를 실행 목록에 추가한다. schema 정합성은 (a) 마이그레이션 dirty + (b) ERD 산출물 staleness 두 검사를 함께 수행한다 (구체 명령·경로 권위: 동일 CLAUDE.md).
 - **harness-core 마커 정합의 조건**: 루트 `CLAUDE.md` 에 `harness-core` 마커가 있으면 실행한다 — 이번 diff 와 무관하다. 낡음은 내 변경이 아니라 정본(`${CLAUDE_PLUGIN_ROOT}/references/claude-md-core.md`) 갱신으로 발생하기 때문이다. 마커가 없는 프로젝트(코어 블록 미삽입)는 스킵된다.
 
@@ -120,7 +122,7 @@ Step 1 매칭 결과를 기준으로, 다음 순서로 진행한다.
 
 **node_modules 점검:**
 
-node_modules 가 필요한 검증(typecheck / test / lint / build / code-reviewer) 이 하나라도 호출 예정이면 `test -d node_modules` 를 확인한다.
+node_modules 가 필요한 검증(typecheck / test / lint / 정적 검사 전수 / build / code-reviewer) 이 하나라도 호출 예정이면 `test -d node_modules` 를 확인한다.
 - 부재 시 자동으로 프로젝트의 의존성 설치 명령을 실행한다:
 
 ```bash
@@ -137,7 +139,7 @@ QA_TMP="/tmp/qa-$(basename "$(git rev-parse --show-toplevel)")"
 
 메인 세션이 절차를 오케스트레이션한다 (진입점 디스패처). 코드/문서 편집은 본 스킬 범위 외 — 자세한 제약은 `## 제약` 섹션 참조.
 
-**Step 3a: bash 명령 동시 (typecheck + test + lint + 조건부 schema 정합성 + 조건부 harness-core 마커 정합 + 조건부 build + 외부 LLM(지정 시))**
+**Step 3a: bash 명령 동시 (typecheck + test + lint + 조건부 정적 검사 전수 + 조건부 schema 정합성 + 조건부 harness-core 마커 정합 + 조건부 build + 외부 LLM(지정 시))**
 
 Step 0 의 표에서 결정한 `RANGE` 값과 Step 1 의 확정 검증 목록을 사용한다. 실행 예정인 것만 백그라운드로 실행한다. Split 결과 파일(`$QA_TMP/md-changed.txt` 등)은 Step 1 에서 이미 생성되어 있다.
 
@@ -148,6 +150,8 @@ QA_TMP="/tmp/qa-$(basename "$(git rev-parse --show-toplevel)")"
 <typecheck-cmd> > "$QA_TMP/typecheck.txt" 2>&1 &
 <test-cmd> > "$QA_TMP/test.txt" 2>&1 &
 <lint-cmd> > "$QA_TMP/lint.txt" 2>&1 &
+# 정적 검사 전수: 변경이 있고 프로젝트가 전수 명령을 둘 때만 실행 (코드 · 문서 무관) — 명령이 없으면 스킵
+<static-check-cmd> > "$QA_TMP/static-check.txt" 2>&1 &
 # schema 정합성: DB schema 경로 변경 시에만 실행 — 마이그레이션 · ERD 검사를 한 파일에 모은다.
 #   (a) 마이그레이션 dirty: <db-generate-cmd> 후 <migration-dir>/ dirty
 #   (b) ERD staleness: <db-erd-cmd> 후 <erd-output-paths> dirty (둘 다 dirty 비어있어야 Passed)
@@ -191,7 +195,7 @@ Agent 도구로 `subagent_type=code-reviewer` 를 호출한다. 프롬프트에 
 - 변경 범위 명시: `"git diff $RANGE 결과를 리뷰. 변경 범위: $RANGE"` 형태
 - 호출 출처: "`/qa` 스킬에서 호출됨"
 
-reviewer 는 bash 검증 결과와 무관하게 코드 리뷰만 수행한다. bash 결과(typecheck/test/lint/build)는 Step 4 결과 종합에서 합산한다. 도메인 컨텍스트(영역별 CLAUDE.md / Architecture Decisions 등)는 code-reviewer 가 자동 로드한다. 출력의 공통 분류 등급 레이블을 그대로 활용한다.
+reviewer 는 bash 검증 결과와 무관하게 코드 리뷰만 수행한다. bash 결과(typecheck/test/lint/정적 검사 전수/build)는 Step 4 결과 종합에서 합산한다. 도메인 컨텍스트(영역별 CLAUDE.md / Architecture Decisions 등)는 code-reviewer 가 자동 로드한다. 출력의 공통 분류 등급 레이블을 그대로 활용한다.
 
 **security-reviewer Agent 호출 (코드 파일 변경 시):**
 
@@ -248,6 +252,7 @@ Step 1 의 UI 변경 판정에서 UI 변경이 확인됐고 `--branch` 인 경�
 | typecheck | 실패 시 항상 | — | — |
 | test | 실패 시 항상 | — | — |
 | lint | 실패 시 항상 | — | — |
+| 정적 검사 전수 | 실패 시 항상 | — | — |
 | build | 실패 시 항상 | — | — |
 | schema 정합성 | `<migration-dir>/` 또는 ERD 산출물 dirty 시 항상 | — | — |
 | harness-core 마커 정합 | — | `$QA_TMP/harness-core.txt` 가 비어있지 않음 (정본 블록 재복사 필요 — 자리표시 · 사람이 머지 · High 경로 나열은 프로젝트 값 유지) | — |
@@ -258,7 +263,7 @@ Step 1 의 UI 변경 판정에서 UI 변경이 확인됐고 `--branch` 인 경�
 | doc-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
 | harness-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
 
-toolchain 검증(typecheck/test/lint/build/schema) 실패는 stop 하지 않는다 — P0 분류 후 리포트에 포함한다.
+toolchain 검증(typecheck/test/lint/정적 검사 전수/build/schema) 실패는 stop 하지 않는다 — P0 분류 후 리포트에 포함한다.
 
 `code-reviewer` 의 `### Pre-existing` 절은 등급 합산에 넣지 않고 리포트의 `### Pre-existing` 절로 그대로 옮긴다 (README "공통 분류 등급" — 귀속 표시, 머지 게이트 비포함).
 
@@ -279,6 +284,7 @@ toolchain 검증(typecheck/test/lint/build/schema) 실패는 stop 하지 않는�
 ### P0 (머지 차단)
 - [ ] [typecheck] `src/foo/bar.ts:12` — TS2345: ...
 - [ ] [test] `src/foo/bar.test.ts` — 실패 테스트 케이스명
+- [ ] [정적 검사 전수] `docs/foo.md` — 깨진 링크 등 전수 명령이 보고한 위반
 - [ ] [code-reviewer] `src/foo/baz.ts:34` — 표준 에러 클래스 미사용
 - [ ] [doc-reviewer] `docs/PHILOSOPHY.md:42` — [cross-authority-overlap] `docs/architecture.md` 의 role 에 더 적합한 단락
 - [ ] [harness-reviewer] `plugins/<플러그인>/skills/qa/SKILL.md:78` — [skill-rnr-overlap] /pr 와 /release 가 같은 작업 양쪽에서 정의
@@ -303,6 +309,7 @@ toolchain 검증(typecheck/test/lint/build/schema) 실패는 stop 하지 않는�
 - 타입 체크: ✅ Passed / ❌ Failed
 - 테스트: ✅ Passed / ❌ Failed
 - lint: ✅ Passed / ❌ Failed
+- 정적 검사 전수: ✅ Passed / ❌ Failed / ⏭️ 전수 명령 없음 — 스킵
 - 빌드: ✅ Passed / ❌ Failed (`--branch` 또는 `--build` 시) / ⏭️ 단발 기본 — 스킵
 - schema 정합성 (마이그레이션 + ERD 산출물): ✅ Passed / ❌ Failed / ⏭️ DB schema 경로 변경 없음 — 스킵
 - harness-core 마커: ✅ 정본과 같음 / ⚠️ 낡음 (`루트 CLAUDE.md = … / 정본 = …`) / ⏭️ 마커 없음 — 스킵
@@ -416,7 +423,7 @@ fi
 수정이 **표현·한 줄 수준의 기계적 텍스트 변경**(변수명 오타 수정, 주석 문구 교정, 공백 정리 등 검증 대상 의미 변화 없음)이면:
 - reviewer 재호출을 생략한다.
 - developer 완료 보고 + 오케스트레이터 spot-check(해당 라인 직접 확인)로 갈음한다.
-- toolchain(typecheck/test/lint) 은 코드 변경이면 정상 실행한다.
+- toolchain(typecheck/test/lint) 은 코드 변경이면 정상 실행한다. 정적 검사 전수는 코드 · 문서 무관하게 정상 실행한다.
 
 ### 범위 축소 절차
 
@@ -484,5 +491,5 @@ marker 내용은 Step 5 와 동일한 형식이다 — 개수는 승계 도메�
 - 메인 세션이 절차를 오케스트레이션한다. QA 검증 효과:
   - 코드 변경 (프로젝트 toolchain 입력) 은 `developer` 서브에이전트에 위임
   - 문서 / 하네스 편집은 X — Agent 호출 + bash 검증만 수행
-- 검증 명령(typecheck/test/lint/build)은 `/qa` 가 직접 bash로 실행한다(`${CLAUDE_PLUGIN_ROOT}/README.md` "검증 명령 실행 책임" 참조). reviewer 에이전트는 순수 코드 리뷰만 수행한다.
+- 검증 명령(typecheck/test/lint/정적 검사 전수/build)은 `/qa` 가 직접 bash로 실행한다(`${CLAUDE_PLUGIN_ROOT}/README.md` "검증 명령 실행 책임" 참조). reviewer 에이전트는 순수 코드 리뷰만 수행한다.
 - `/release` 는 toolchain 게이트를 갖지 않는다. `/qa` 가 PR 머지 전 검증 권위이며, `/release` 는 PR 게이트 통과 상태를 신뢰하고 origin/main 을 태깅한다.

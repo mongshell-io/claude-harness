@@ -149,6 +149,8 @@ PLAN_TMP="/tmp/plan-$(basename "$(git rev-parse --show-toplevel)")"
 <typecheck-cmd> > "$PLAN_TMP-round<N>-iter<k>-typecheck.txt" 2>&1 &
 <test-cmd>      > "$PLAN_TMP-round<N>-iter<k>-test.txt"      2>&1 &
 <lint-cmd>      > "$PLAN_TMP-round<N>-iter<k>-lint.txt"      2>&1 &
+# 프로젝트가 정적 검사 전수 명령을 둘 때만 (없으면 스킵)
+<static-check-cmd> > "$PLAN_TMP-round<N>-iter<k>-static-check.txt" 2>&1 &
 wait
 ```
 

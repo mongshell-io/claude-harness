@@ -22,7 +22,7 @@ model: opus
 루트 `CLAUDE.md` 와 영역별 `CLAUDE.md` 가 자동 로드됩니다. 구현 시 추가 참조:
 
 - `docs/architecture.md` — Tech Stack / Data Flow / Auth / Infrastructure
-- `docs/development.md` — 테스트 / typecheck / 로컬 개발 명령어
+- `docs/development.md` — 테스트 / typecheck / 정적 검사 전수 / 로컬 개발 명령어
 - `docs/architecture-decisions/` — 결정 배경 (인용된 Decision 의 파일 `<식별자에서 # 를 뗀 것>.md`). Decision 파일을 새로 쓰거나 고치거나 `archive/` 로 내릴 때는 그 폴더의 `README.md` 를 먼저 읽는다 — 식별자 · 파일 이름 · 본문 모양의 프로젝트 규칙이 거기 있다.
 - **1인 운영 전제** — 구현 방식 선택 시 단순성·운영 부담 의식. 팀 협업 본질 패턴은 디스카운트.
 
@@ -84,7 +84,7 @@ git ls-files -- '<프로젝트소스디렉토리>' | grep '<테스트파일패�
 
 > **self-gate 원칙**: 이 검증은 "깨진 상태로 caller(메인 세션)에게 넘기지 않기 위한 완료 조건"이다. caller 가 결합 상태 판정을 별도 수행할 수 있으나(2층 검증 모델 — `plan/SKILL.md` 4b-1 참조), developer 자체검증은 그와 독립적으로 항상 수행한다. **REPORT 의 exit-code(숫자) 보고가 메인의 4b-1 skip 신뢰 근거이므로, exit code 는 반드시 숫자로 명기한다** (예: `exit 0` / `exit 2`).
 
-테스트 / typecheck / lint 를 실행한다. 구체 명령은 프로젝트의 영역별 `CLAUDE.md` 또는 `docs/development.md` 가 권위.
+테스트 / typecheck / lint 를 실행하고, 프로젝트가 정적 검사 전수 명령(CI 에서 전수로 돌리는 정적 검사)을 두면 그것도 실행한다. 구체 명령은 프로젝트의 영역별 `CLAUDE.md` 또는 `docs/development.md` 가 권위.
 
 각 명령은 독립이라 병렬 실행 가능. **실패 시 완료 전에 수정.**
 
@@ -113,9 +113,11 @@ git ls-files -- '<프로젝트소스디렉토리>' | grep '<테스트파일패�
 - 테스트: ✅ exit 0 (N tests passed)
 - 타입 체크: ✅ exit 0
 - lint: ✅ exit 0
+- 정적 검사 전수: ✅ exit 0
 
+<!-- 정적 검사 전수 명령이 없는 프로젝트는 "정적 검사 전수: 해당 없음 — 전수 명령 없음" 으로 적는다 -->
 <!-- 실패 예시: 타입 체크: ❌ exit 2 (3 errors) -->
-<!-- .md 수정 등 검증이 불필요한 경우: "해당 없음 — 런타임 코드 변경 없음" 으로 명시 -->
+<!-- .md 만 고친 경우: 테스트 · 타입 체크 · lint 는 "해당 없음 — 런타임 코드 변경 없음" 으로 적고, 정적 검사 전수는 명령이 있으면 그대로 돌려 적는다 -->
 
 ## 재사용 점검
 <!-- 새 컴포넌트·토큰·헬퍼가 없으면 "새로 만든 부품 없음" 한 줄 -->
@@ -140,7 +142,7 @@ git ls-files -- '<프로젝트소스디렉토리>' | grep '<테스트파일패�
 **금지:**
 - 기존 기능 깨뜨리기
 - 과잉 엔지니어링 / 요청 안 한 기능 추가
-- 테스트 / 타입체크 / lint 건너뛰기
+- 테스트 / 타입체크 / lint / 정적 검사 전수 건너뛰기
 - 동작 안 하는 상태로 남겨두기
 - 병렬 실행 시 할당 범위 밖 파일 수정
 - 검토·승인·머지 결정·리뷰 의견 작성 — code-reviewer 의 역할

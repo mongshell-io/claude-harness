@@ -46,7 +46,7 @@ description: >-
 | 서브에이전트 완료 | `git diff` / `git log` 로 변경이 실제로 있음 | 에이전트의 "성공" 보고 |
 | 요구사항 충족 | 성공 기준·이슈 요구를 한 줄씩 대조 | 테스트가 통과함 |
 
-구체 명령(테스트·typecheck·lint·빌드)은 `docs/development.md` 또는 영역별 `CLAUDE.md` 가 권위.
+구체 명령(테스트·typecheck·lint·정적 검사 전수·빌드)은 `docs/development.md` 또는 영역별 `CLAUDE.md` 가 권위.
 
 ## 하네스 안에서
 
