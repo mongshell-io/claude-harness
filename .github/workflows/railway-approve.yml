@@ -91,7 +91,7 @@ jobs:
 
             const token = process.env.RAILWAY_TOKEN ?? "";
             const projectId = (process.env.PROJECT_ID ?? "").trim();
-            if (!token) { core.setFailed("railway_token 이 비어 있음 — 호출 저장소(또는 조직) secret 을 확인하세요."); return; }
+            if (!token) { core.setFailed("railway_token 이 비어 있음 — 호출 저장소의 secret 을 확인하세요."); return; }
             if (!/^[0-9a-f-]{36}$/i.test(projectId)) { core.setFailed(`project_id 가 UUID 가 아님 ('${projectId}')`); return; }
             core.setSecret(token);
 

@@ -24,9 +24,9 @@ railway deployment list -p <프로젝트 id> -s <서비스> -e production --limi
 
 ## 토큰
 
-- 조직 secret **`RAILWAY_API_TOKEN`** 하나를 두고 이 배선을 단 저장소에만 보이게 한다(GitHub 조직 Settings → Secrets and variables → Actions → 저장소 선택).
+- 배선을 단 저장소마다 저장소 secret **`RAILWAY_API_TOKEN`** 을 둔다(저장소 Settings → Secrets and variables → Actions, 또는 `gh secret set RAILWAY_API_TOKEN --repo <조직>/<저장소>` — 값은 묻는 창에 붙여 넣는다). 조직 secret 으로 두지 않는다 — GitHub 무료 요금제의 조직 secret 은 비공개 저장소에 전달되지 않는다.
 - 값은 Railway **워크스페이스 토큰**이다(Railway 계정 설정의 Tokens 에서 워크스페이스를 골라 만든다). 프로젝트의 모든 환경(production · development)의 대기 배포를 본다.
-- 프로젝트 토큰(한 환경 전용)을 넣어도 워크플로가 스스로 가려 그 환경만 본다 — 저장소 secret 으로 두고 호출 파일의 `secrets:` 가 그 이름을 가리키게 한다. 프로젝트 토큰으로 승인 mutation 이 허용되는지는 Railway 문서에 없다 — 첫 실행에서 승인이 거부되면 워크스페이스 토큰으로 바꾼다.
+- 프로젝트 토큰(한 환경 전용)을 같은 이름으로 넣어도 워크플로가 스스로 가려 그 환경만 본다. 프로젝트 토큰으로 승인 mutation 이 허용되는지는 Railway 문서에 없다 — 첫 실행에서 승인이 거부되면 워크스페이스 토큰으로 바꾼다.
 
 ## 호출 파일 — `.github/workflows/railway-approve.yml`
 
@@ -60,7 +60,7 @@ jobs:
       railway_token: ${{ secrets.RAILWAY_API_TOKEN }}
 ```
 
-**저장소마다 달라도 되는 것**은 `project_id` 와, 프로젝트 토큰을 쓰는 저장소의 secret 이름뿐이다. 러너는 기본값(GitHub 호스트 러너 — 이유는 워크플로 머리말)을 쓰고 `runner` 입력을 적지 않는다 — 트리거 · `if:` · `permissions` · `uses:` 는 전문 그대로 둔다.
+**저장소마다 달라도 되는 것**은 `project_id` 뿐이다. 러너는 기본값(GitHub 호스트 러너 — 이유는 워크플로 머리말)을 쓰고 `runner` 입력을 적지 않는다 — 트리거 · `if:` · `permissions` · `uses:` 는 전문 그대로 둔다.
 
 - **concurrency 를 호출 파일에 두지 않는다** — 재사용 쪽 잡이 저장소 단위 concurrency 를 갖는다.
 - 자동 머지 워크플로가 `.github/workflows/` 를 항상 거부하므로, 이 파일을 다는 PR · 고치는 PR 은 사람이 머지한다.
