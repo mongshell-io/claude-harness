@@ -7,9 +7,10 @@ mongshell-io 저장소들이 같이 쓰는 Claude Code 하네스의 단일 원�
 | 개발 하네스 플러그인 `mongshell-dev` | [plugins/mongshell-dev/](plugins/mongshell-dev/) | `/plugin install mongshell-dev@mongshell` | main 머지 뒤 각 PC 의 다음 플러그인 갱신(autoUpdate) |
 | 운영 도구 플러그인 `mongshell-ops` | [plugins/mongshell-ops/](plugins/mongshell-ops/) | `/plugin install mongshell-ops@mongshell` | 위와 같음 |
 | 공용 PR 자동 머지 (재사용 워크플로) | [.github/workflows/automerge.yml](.github/workflows/automerge.yml) | 앱 저장소 호출 파일이 `@main` 으로 부름 | **머지 즉시** — 부르는 저장소 전부 |
+| 공용 Railway 승인 (재사용 워크플로) | [.github/workflows/railway-approve.yml](.github/workflows/railway-approve.yml) | 배포가 승인 대기에 서는 저장소의 호출 파일이 `@main` 으로 부름 ([railway-approve-wiring.md](plugins/mongshell-dev/references/railway-approve-wiring.md)) | **머지 즉시** — 부르는 저장소 전부 |
 | 공용 CI 준비 (composite action) | [.github/actions/setup-node-pnpm/](.github/actions/setup-node-pnpm/) | 앱 CI 잡이 `@main` 으로 부름 | **머지 즉시** — 부르는 저장소 전부 |
 | 공용 검사 `@mongshell/checks` | [checks/](checks/) | 앱 `devDependencies` 의 git 의존성 | 앱이 lockfile 의 커밋 SHA 를 올릴 때 ([checks/README.md](checks/README.md) 「설치」) |
-| 복사해 쓰는 정본 — 루트 `CLAUDE.md` 코어 블록 · 저장소 설정 템플릿 · references 문서가 「그대로 둔다」 고 정한 것(automerge 호출 파일 전문 · 러너 설명 주석 · biome/tsconfig 공통 값) | [references/](plugins/mongshell-dev/references/) · [templates/](plugins/mongshell-dev/templates/) | 앱 저장소에 복사 | 수동 — 저장소마다 반영 PR(워크플로 파일은 그 저장소에서 사람이 머지). 코어 블록은 `/qa` 가 마커(`harness-core`) 낡음을 알림 |
+| 복사해 쓰는 정본 — 루트 `CLAUDE.md` 코어 블록 · 저장소 설정 템플릿 · references 문서가 「그대로 둔다」 고 정한 것(automerge · railway-approve 호출 파일 전문 · 러너 설명 주석 · biome/tsconfig 공통 값) | [references/](plugins/mongshell-dev/references/) · [templates/](plugins/mongshell-dev/templates/) | 앱 저장소에 복사 | 수동 — 저장소마다 반영 PR(워크플로 파일은 그 저장소에서 사람이 머지). 코어 블록은 `/qa` 가 마커(`harness-core`) 낡음을 알림 |
 
 하네스는 **플러그인으로만** 배포합니다. 소비 프로젝트에 스킬·에이전트 사본을 두지 않습니다.
 
@@ -77,6 +78,7 @@ gh label create area:meta --color f9d0c4 --description "비-코드 작업 (하�
 9. **저장소 설정 · CI 배선** (mongshell-io 앱 저장소) — 아래 문서가 각각의 권위입니다. 플러그인 스킬이 자동으로 읽지 않으므로 필요할 때 직접 엽니다.
    - 저장소 설정 정본(dependabot · PR 템플릿 · `.claude/settings.json`)과 biome · tsconfig 공통 값 — [repo-templates.md](plugins/mongshell-dev/references/repo-templates.md)
    - PR 자동 머지 호출 파일 — [automerge-wiring.md](plugins/mongshell-dev/references/automerge-wiring.md)
+   - 자동 머지 커밋의 Railway 배포가 승인 대기에 서는 저장소 — [railway-approve-wiring.md](plugins/mongshell-dev/references/railway-approve-wiring.md)
    - CI 잡의 Node · pnpm 준비 — [ci-setup-wiring.md](plugins/mongshell-dev/references/ci-setup-wiring.md)
    - 공용 검사 — [checks/README.md](checks/README.md)
    - 브라우저 익스텐션이 있는 저장소 — [extension-structure.md](plugins/mongshell-dev/references/extension-structure.md)

@@ -14,6 +14,7 @@
 #   core      루트 CLAUDE.md 의 harness-core 마커                          =(정본과 같음) | 낡음:<값> | -
 #   automerge .github/workflows/automerge.yml 이 공용 워크플로를 부르는가   @main | <다른 ref> | -
 #   setup     워크플로가 setup-node-pnpm 을 부르는가                        @main | <다른 ref> | -
+#   rw-appr   워크플로가 공용 Railway 승인 워크플로를 부르는가              @main | <다른 ref> | -(안 부름 — 승인 대기에 서는 저장소만 단다)
 #   checks    lockfile 에 고정된 @mongshell/checks 커밋                     =(그 커밋 이후 checks/ 변경 없음) | 뒤처짐:<sha> | ?:<sha>(이 체크아웃에 없는 커밋) | -
 #   pr-tpl    .github/pull_request_template.md 가 정본과 같은가             = | 다름 | -
 #   settings  .claude/settings.json 이 정본과 같은가(키 정렬 후)            = | 다름 | -
@@ -51,7 +52,7 @@ ref_of() { # <저장소> <하네스 경로 조각>
 }
 
 row() {
-	local repo="$1" settings claude lock v plugin core automerge setup checks prtpl sset dep
+	local repo="$1" settings claude lock v plugin core automerge setup rwappr checks prtpl sset dep
 	settings=$(raw "$repo" .claude/settings.json || true)
 	claude=$(raw "$repo" CLAUDE.md || true)
 
@@ -67,6 +68,7 @@ row() {
 
 	automerge=$(ref_of "$repo" '.github/workflows/automerge.yml'); automerge=${automerge:--}
 	setup=$(ref_of "$repo" '.github/actions/setup-node-pnpm'); setup=${setup:--}
+	rwappr=$(ref_of "$repo" '.github/workflows/railway-approve.yml'); rwappr=${rwappr:--}
 
 	checks=-
 	lock=$(raw "$repo" pnpm-lock.yaml || true)
@@ -94,14 +96,14 @@ row() {
 		[ "$dep" = 0 ] && dep='='
 	fi
 
-	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$repo" "$plugin" "$core" "$automerge" "$setup" "$checks" "$prtpl" "$sset" "$dep"
+	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$repo" "$plugin" "$core" "$automerge" "$setup" "$rwappr" "$checks" "$prtpl" "$sset" "$dep"
 }
 
 REPOS=$(gh repo list "$ORG" --no-archived --limit 200 --json name -q '.[].name' | grep -vx "$SELF" | sort) ||
 	{ echo "조직 저장소 목록을 읽지 못했습니다: $ORG" >&2; exit 1; }
 
 {
-	printf 'repo\tplugin\tcore\tautomerge\tsetup\tchecks\tpr-tpl\tsettings\tdependabot\n'
+	printf 'repo\tplugin\tcore\tautomerge\tsetup\trw-appr\tchecks\tpr-tpl\tsettings\tdependabot\n'
 	for r in $REPOS; do row "$r"; done
 } | column -t -s "$(printf '\t')"
 
