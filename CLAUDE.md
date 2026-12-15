@@ -8,7 +8,7 @@ mongshell-io 저장소들이 같이 쓰는 Claude Code 하네스의 단일 원�
 
 고치려는 파일이 README 첫 표의 어느 줄인지 먼저 본다. 줄마다 퍼지는 시점과 되돌리는 비용이 다르다.
 
-- `.github/workflows/automerge.yml` · `.github/actions/setup-node-pnpm/` — 머지 즉시 `@main` 으로 부르는 저장소 전부에서 돈다. 잘못되면 그 저장소들의 CI · 자동 머지가 함께 멈춘다.
+- `.github/workflows/automerge.yml` · `.github/workflows/railway-approve.yml` · `.github/actions/setup-node-pnpm/` — 머지 즉시 `@main` 으로 부르는 저장소 전부에서 돈다. 잘못되면 그 저장소들의 CI · 자동 머지 · 배포 승인이 함께 멈춘다.
 - `plugins/**` — 머지 뒤 각 PC 의 다음 플러그인 갱신 때 모든 프로젝트 세션에 들어간다. 스킬 · 에이전트 본문은 설명서가 아니라 모델이 그대로 따르는 지시문이다 — 한 문장이 여러 저장소의 작업 방식을 바꾼다.
 - `checks/**` — 앱이 lockfile 의 SHA 를 올릴 때까지 퍼지지 않는다. 그 앱의 CI 가 새 판을 먼저 돌린다.
 - `plugins/mongshell-dev/references/claude-md-core.md` 의 블록 · `plugins/mongshell-dev/templates/**` · references 문서가 「그대로 둔다」 고 정한 것(automerge 호출 파일 전문 등) — 저장소마다 복사본이 있다. 고치면 복사본이 전부 낡는다. 코어 블록은 마커(`harness-core: YYYY-MM`)를 올리고, 나머지는 받는 저장소마다 반영 PR 을 낸다(워크플로 파일은 그 저장소에서 사람이 머지). 그만한 값이 없는 변경(주석 다듬기 등)은 하지 않는다.
