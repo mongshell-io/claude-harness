@@ -1,0 +1,311 @@
+#!/usr/bin/env -S python3 -I
+"""seller-review — 주간 운영 회의의 결정적 부분(채널 설정 · Slack 게시 · 회의 기록)을 맡는다.
+
+  seller-review channel NAME|ID    결과를 올릴 채널을 정해 설정 파일에 저장한다 (봇이 그 채널에 들어가 있어야 한다)
+  seller-review post               stdin 의 글(Slack mrkdwn)을 채널에 올린다. 길면 나눠 첫 글의 스레드에 잇는다
+  seller-review save DATE          stdin 의 JSON 을 DATE(YYYY-MM-DD) 회의 기록으로 저장한다
+  seller-review prev [--before DATE]   가장 최근 회의 기록(JSON)을 출력한다. 없으면 `none` 한 줄
+
+결과 줄: channel=<ID> · ts=<첫 글 ts> parts=<글 수> · saved=<경로> · none
+
+종료 코드: 0 성공 · 3 Slack API 오류 · 4 설정(토큰 · 채널) 오류 · 64 사용법 오류
+
+설정 (환경변수로 덮어쓸 수 있다):
+  SELLER_REVIEW_HOME     설정 · 기록 폴더 (기본 ~/.claude/mongshell-seller)
+  SELLER_SLACK_CHANNEL   채널 ID. 없으면 설정 파일(config.json)의 slackChannel
+  SELLER_SLACK_TOKEN     봇 토큰. 없으면 macOS 키체인(account=claude, service=slack-onuheim-claude-bot)
+토큰은 어떤 출력에도 싣지 않는다.
+"""
+
+import argparse
+import datetime
+import http.client
+import json
+import os
+import re
+import ssl
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+KEYCHAIN_ACCOUNT = "claude"
+KEYCHAIN_SERVICE = "slack-onuheim-claude-bot"
+SECURITY_BIN = "/usr/bin/security"
+HOME = os.path.expanduser(os.environ.get("SELLER_REVIEW_HOME", "~/.claude/mongshell-seller"))
+CONFIG = os.path.join(HOME, "config.json")
+RECORDS = os.path.join(HOME, "weekly-review")
+CHANNEL_ID_RE = re.compile(r"[CG][A-Z0-9]{8,}")
+DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
+PART_LIMIT = 3500  # Slack 은 긴 글을 자른다 — 문단 경계에서 나눠 스레드로 잇는다
+
+EXIT_API, EXIT_CONFIG, EXIT_USAGE = 3, 4, 64
+
+
+class SlackError(Exception):
+    pass
+
+
+def die(msg, code):
+    print(f"seller-review: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+# ---- 설정 · 토큰 · API ------------------------------------------------------
+
+def valid_date(value):
+    """YYYY-MM-DD 이고 실제로 있는 날짜인가 — 기록 파일 이름이 되므로 꼴과 값을 둘 다 본다."""
+    if not DATE_RE.fullmatch(value):
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def escape_mrkdwn(text):
+    """자료에서 온 이름에 든 <!channel> · <url|글> 이 Slack 문법으로 살아나지 않게 한다. 굵게(*) 같은 서식은 그대로 둔다."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def write_atomic(path, text):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    tmp = f"{path}.tmp-{os.getpid()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def read_config():
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def channel_id():
+    cid = os.environ.get("SELLER_SLACK_CHANNEL") or read_config().get("slackChannel")
+    if not cid or not CHANNEL_ID_RE.fullmatch(cid):
+        die("채널이 정해지지 않았습니다. `seller-review channel <채널 이름>` 을 먼저 실행하세요.", EXIT_CONFIG)
+    return cid
+
+
+def load_token():
+    token = os.environ.get("SELLER_SLACK_TOKEN")
+    if token:
+        return token.strip()
+    try:
+        out = subprocess.run(
+            [SECURITY_BIN, "find-generic-password", "-a", KEYCHAIN_ACCOUNT, "-s", KEYCHAIN_SERVICE, "-w"],
+            capture_output=True, text=True, timeout=10,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        out = None
+    if out is None or out.returncode != 0 or not out.stdout.strip():
+        die("봇 토큰이 없습니다. 플러그인 README 의 '셋업' 대로 키체인에 넣거나 SELLER_SLACK_TOKEN 을 지정하세요.",
+            EXIT_CONFIG)
+    return out.stdout.strip()
+
+
+def ssl_context():
+    """python.org 설치본 python3 는 인증서 묶음이 없어 HTTPS 가 실패한다 — macOS 시스템 루트를 직접 싣는다."""
+    ctx = ssl.create_default_context()
+    if sys.platform == "darwin":
+        try:
+            pem = subprocess.run(
+                [SECURITY_BIN, "find-certificate", "-a", "-p",
+                 "/System/Library/Keychains/SystemRootCertificates.keychain"],
+                capture_output=True, text=True, timeout=10,
+            ).stdout
+            if pem:
+                ctx.load_verify_locations(cadata=pem)
+        except (FileNotFoundError, subprocess.TimeoutExpired, ssl.SSLError):
+            pass
+    return ctx
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # 토큰이 다른 호스트로 따라가지 않게 리다이렉트를 따르지 않는다
+
+
+class Slack:
+    def __init__(self, token):
+        self._token = token
+        self._opener = urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=ssl_context()), _NoRedirect)
+
+    def call(self, method, params, post=False):
+        """조회는 일시 오류를 재시도한다. 게시는 429(게시 안 됨이 보장됨)만 재시도한다 — 두 번 올라가지 않게."""
+        for attempt in range(4):
+            try:
+                return self._once(method, params, post)
+            except urllib.error.HTTPError as e:
+                if e.code == 429:
+                    try:
+                        wait = int(e.headers.get("Retry-After") or 5)
+                    except ValueError:
+                        wait = 5
+                    time.sleep(min(max(1, wait), 60))
+                    continue
+                if e.code >= 500 and not post and attempt < 3:
+                    time.sleep(3)
+                    continue
+                raise SlackError(f"{method}: HTTP {e.code}") from None
+            except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
+                if not post and attempt < 3:
+                    time.sleep(3)
+                    continue
+                raise SlackError(f"{method}: {type(e).__name__}") from None
+        raise SlackError(f"{method}: 재시도 한도 초과")
+
+    def _once(self, method, params, post):
+        url = f"https://slack.com/api/{method}"
+        headers = {"Authorization": f"Bearer {self._token}"}
+        if post:
+            data = json.dumps(params).encode("utf-8")
+            headers["Content-Type"] = "application/json; charset=utf-8"
+        else:
+            data = None
+            url += "?" + urllib.parse.urlencode(params)
+        req = urllib.request.Request(url, data=data, headers=headers)
+        with self._opener.open(req, timeout=30) as res:
+            body = json.loads(res.read().decode("utf-8"))
+        if not body.get("ok"):
+            raise SlackError(f"{method}: {body.get('error', 'unknown_error')}")
+        return body
+
+
+# ---- 명령 ----------------------------------------------------------------
+
+def cmd_channel(args):
+    target = args.target.lstrip("#")
+    if CHANNEL_ID_RE.fullmatch(target):
+        cid = target
+    else:
+        slack = Slack(load_token())
+        cid, cursor = None, ""
+        while cid is None:
+            params = {"types": "public_channel,private_channel", "exclude_archived": "true", "limit": 200}
+            if cursor:
+                params["cursor"] = cursor
+            try:
+                body = slack.call("conversations.list", params)
+            except SlackError as e:
+                die(f"채널 목록을 읽지 못했습니다({e}). 채널 ID(C…)를 직접 주세요 — "
+                    "Slack 채널 이름을 눌러 나오는 창 맨 아래에 있습니다.", EXIT_API)
+            for ch in body.get("channels", []):
+                if target in (ch.get("name"), ch.get("name_normalized")):
+                    if not ch.get("is_member"):
+                        die(f"봇이 채널 {target} 에 없습니다. 그 채널에서 봇을 초대한 뒤 다시 실행하세요.", EXIT_CONFIG)
+                    cid = ch["id"]
+                    break
+            cursor = (body.get("response_metadata") or {}).get("next_cursor") or ""
+            if cid is None and not cursor:
+                die(f"채널 {target} 을 찾지 못했습니다. 비공개 채널이면 봇을 먼저 초대하거나 채널 ID 를 직접 주세요.",
+                    EXIT_CONFIG)
+    config = read_config()
+    config["slackChannel"] = cid
+    write_atomic(CONFIG, json.dumps(config, ensure_ascii=False, indent=2) + "\n")
+    print(f"channel={cid}")
+
+
+def split_parts(text):
+    parts, current = [], ""
+    for para in text.strip().split("\n\n"):
+        while len(para) > PART_LIMIT:  # 한 문단이 한도보다 길면 줄 경계에서 자른다
+            cut = para.rfind("\n", 0, PART_LIMIT)
+            cut = cut if cut > 0 else PART_LIMIT
+            if current:
+                parts.append(current)
+                current = ""
+            parts.append(para[:cut])
+            para = para[cut:].lstrip("\n")
+        if current and len(current) + 2 + len(para) > PART_LIMIT:
+            parts.append(current)
+            current = para
+        else:
+            current = f"{current}\n\n{para}" if current else para
+    if current:
+        parts.append(current)
+    return parts
+
+
+def cmd_post(_args):
+    text = sys.stdin.read()
+    if not text.strip():
+        die("올릴 글이 비었습니다 (stdin).", EXIT_USAGE)
+    cid = channel_id()
+    slack = Slack(load_token())
+    parts = split_parts(escape_mrkdwn(text))
+    first_ts = None
+    try:
+        for part in parts:
+            params = {"channel": cid, "text": part, "unfurl_links": False, "unfurl_media": False}
+            if first_ts:
+                params["thread_ts"] = first_ts
+            posted = slack.call("chat.postMessage", params, post=True)
+            first_ts = first_ts or posted["ts"]
+    except SlackError as e:
+        hint = " — 그 채널에서 봇을 초대하세요." if "not_in_channel" in str(e) else ""
+        done = f" 이미 올라간 글 ts={first_ts}." if first_ts else ""
+        die(f"게시 실패: {e}{hint}{done} 글이 올라갔을 수 있으니 다시 실행하기 전에 채널을 확인하세요.", EXIT_API)
+    print(f"ts={first_ts} parts={len(parts)}")
+
+
+def cmd_save(args):
+    if not valid_date(args.date):
+        die("DATE 는 실제로 있는 날짜(YYYY-MM-DD)여야 합니다.", EXIT_USAGE)
+    try:
+        record = json.loads(sys.stdin.read())
+    except ValueError as e:
+        die(f"stdin 이 JSON 이 아닙니다: {e}", EXIT_USAGE)
+    os.makedirs(HOME, mode=0o700, exist_ok=True)
+    path = os.path.join(RECORDS, f"{args.date}.json")
+    write_atomic(path, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+    print(f"saved={path}")
+
+
+def cmd_prev(args):
+    before = args.before or datetime.date.today().isoformat()
+    if not valid_date(before):
+        die("--before 는 실제로 있는 날짜(YYYY-MM-DD)여야 합니다.", EXIT_USAGE)
+    try:
+        names = sorted(n[:-5] for n in os.listdir(RECORDS) if n.endswith(".json") and valid_date(n[:-5]))
+    except FileNotFoundError:
+        names = []
+    names = [n for n in names if n < before]
+    if not names:
+        print("none")
+        return
+    path = os.path.join(RECORDS, f"{names[-1]}.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            sys.stdout.write(f.read())
+    except (OSError, UnicodeDecodeError) as e:
+        die(f"기록을 읽지 못했습니다({path}): {type(e).__name__}", EXIT_CONFIG)
+
+
+def main():
+    p = argparse.ArgumentParser(prog="seller-review", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("channel")
+    c.add_argument("target")
+    sub.add_parser("post")
+    s = sub.add_parser("save")
+    s.add_argument("date")
+    v = sub.add_parser("prev")
+    v.add_argument("--before")
+    args = p.parse_args()
+    {"channel": cmd_channel, "post": cmd_post, "save": cmd_save, "prev": cmd_prev}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

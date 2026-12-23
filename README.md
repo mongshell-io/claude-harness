@@ -6,6 +6,7 @@ mongshell-io 저장소들이 같이 쓰는 Claude Code 하네스의 단일 원�
 |---|---|---|---|
 | 개발 하네스 플러그인 `mongshell-dev` | [plugins/mongshell-dev/](plugins/mongshell-dev/) | `/plugin install mongshell-dev@mongshell` | main 머지 뒤 각 PC 의 다음 플러그인 갱신(autoUpdate) |
 | 운영 도구 플러그인 `mongshell-ops` | [plugins/mongshell-ops/](plugins/mongshell-ops/) | `/plugin install mongshell-ops@mongshell` | 위와 같음 |
+| 셀러 운영 에이전트 플러그인 `mongshell-seller` | [plugins/mongshell-seller/](plugins/mongshell-seller/) | `/plugin install mongshell-seller@mongshell` | 위와 같음 |
 | 공용 PR 자동 머지 (재사용 워크플로) | [.github/workflows/automerge.yml](.github/workflows/automerge.yml) | 앱 저장소 호출 파일이 `@main` 으로 부름 | **머지 즉시** — 부르는 저장소 전부 |
 | 공용 Railway 승인 (재사용 워크플로) | [.github/workflows/railway-approve.yml](.github/workflows/railway-approve.yml) | 배포가 승인 대기에 서는 저장소의 호출 파일이 `@main` 으로 부름 ([railway-approve-wiring.md](plugins/mongshell-dev/references/railway-approve-wiring.md)) | **머지 즉시** — 부르는 저장소 전부 |
 | 공용 CI 준비 (composite action) | [.github/actions/setup-node-pnpm/](.github/actions/setup-node-pnpm/) | 앱 CI 잡이 `@main` 으로 부름 | **머지 즉시** — 부르는 저장소 전부 |
@@ -30,6 +31,7 @@ mongshell-io 저장소들이 같이 쓰는 Claude Code 하네스의 단일 원�
 
 - 개발 하네스: `/mongshell-dev:qa`, `/mongshell-dev:pr`, … (플러그인 스킬은 네임스페이스가 붙습니다 — 단축형 없음)
 - 운영 도구: `/mongshell-ops:openclaw`
+- 셀러 운영: `/mongshell-seller:weekly-review`
 - **스킬·에이전트 본문의 자기참조는 짧은 표기(`/qa`)** 로 적습니다 — 모델이 세션의 스킬 목록에서 해석합니다.
 
 ## 경로 규칙
@@ -103,6 +105,7 @@ claude-harness/
 │   ├── templates/                    #   앱 저장소 설정 정본
 │   └── scripts/                      #   스킬이 부르는 스크립트
 ├── plugins/mongshell-ops/            # 운영 도구 (OpenClaw Slack 브리지)
+├── plugins/mongshell-seller/         # 셀러 운영 에이전트 (주간 운영 회의)
 ├── checks/                           # @mongshell/checks — 앱 저장소 공용 check:*
 ├── tools/                            # 이 저장소 유지보수용 (배포되지 않음) — lint.mjs · consumers.sh
 └── CLAUDE.md                         # 이 저장소를 고칠 때의 규칙 (영향 범위 · 검증 · 머지)
