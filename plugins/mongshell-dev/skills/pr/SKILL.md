@@ -38,7 +38,7 @@ GitHub PR 생성의 단일 진입점. 브랜치명(1순위) 또는 커밋 메시
     사용자가 호출 시점에 "qa 건너뛰어/skip" 을 미리 말했을 때만 건너뛰고, 아래 "QA marker 없음" 라인을 본문에 넣는다.
   - 비고: `/tmp` 는 재부팅 시 휘발되어 파일이 사라진다. 이때 안전한 방향(재검증 권고)으로 폴백된다.
 - 현재 브랜치 = `main` → "feature 브랜치에서 호출해 주세요"
-- 브랜치명이 `^claude/` (auto-worktree 패턴) → **묻지 않고** 아래 "브랜치 규약" 이름으로 `git branch -m` 한 뒤 진행한다 (예: `chore/issue-N-<slug>`, 사이클이면 `cycle/<slug>`). 이미 push 된 브랜치면 리네임하지 않고 stop + 안내. (위 "브랜치 규약").
+- 브랜치명이 `^claude/` 또는 `^worktree-` (auto-worktree 패턴 — 앱 세션은 `claude/<이름>`, `--worktree` 와 서브에이전트 격리 worktree 는 `worktree-<이름>`) → **묻지 않고** 아래 "브랜치 규약" 이름으로 `git branch -m` 한 뒤 진행한다 (예: `chore/issue-N-<slug>`, 사이클이면 `cycle/<slug>`). 이미 push 된 브랜치면 리네임하지 않고 stop + 안내. (위 "브랜치 규약").
 - `git status` 결과 dirty → status 출력 + "commit 먼저"
 - `gh auth status` 미인증 → "`gh auth login` 후 재호출"
 - `gh pr list --head <branch>` 결과 있음 → 기존 PR URL 안내
@@ -54,7 +54,7 @@ U=$(git rev-parse --abbrev-ref --symbolic-full-name @{u} 2>/dev/null)
   - auto-worktree 만의 문제가 아니다 — `git checkout -b <branch> origin/main` 처럼 원격 ref 에서 분기해 만든 브랜치도 upstream 이 그 ref(`origin/main`)로 잡힌다.
 - `${U#origin/}` == `B` (upstream 이 현재 브랜치 자신) → `git log @{u}.. --oneline` 으로 unpushed commits 출력 + 묻지 않고 `git push`.
 
-> **왜**: auto-worktree 브랜치(`claude/*` 등)는 생성 시 upstream 이 `origin/main` 으로 잡히는 경우가 있어, plain `git push` 가 main 에 직접 push 되는 위험이 있다. upstream 의 remote-basename 이 현재 브랜치명과 일치할 때만 plain push 가 안전하고, 그 외에는 항상 feature 브랜치 ref 로 명시 push 한다.
+> **왜**: auto-worktree 브랜치(`claude/*` · `worktree-*`)는 생성 시 upstream 이 `origin/main` 으로 잡히는 경우가 있어, plain `git push` 가 main 에 직접 push 되는 위험이 있다. upstream 의 remote-basename 이 현재 브랜치명과 일치할 때만 plain push 가 안전하고, 그 외에는 항상 feature 브랜치 ref 로 명시 push 한다.
 
 ### Step 1: Closes 자동 검출
 

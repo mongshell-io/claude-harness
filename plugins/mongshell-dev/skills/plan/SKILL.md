@@ -2,13 +2,16 @@
 name: plan
 description: >-
   milestone 단위 multi-issue 사이클의 오케스트레이션 진입점.
-  의존성 그래프 + 라운드 계획을 인메모리로 산출하고 계획 confirm 1회 후 developer → 변경 도메인의 reviewer(들) 자동 검토 루프 (P0 · P1 0건까지, 최대 3회 iteration) 로 진행.
+  의존성 그래프 + 라운드 계획을 산출하고 계획 confirm 1회 후 developer → 변경 도메인의 reviewer(들) 자동 검토 루프 (P0 · P1 0건까지, 최대 3회 iteration) 로 진행.
   트리거 — "/plan", "사이클 계획", "next version".
+argument-hint: "[milestone]"
 ---
 
 # /plan
 
-milestone 단위 multi-issue 사이클의 오케스트레이션 진입점. `gh issue view` 로 대상 이슈를 수집하고 의존성 그래프 + 라운드 계획을 인메모리로 산출한다. 계획 confirm 1회를 거친 뒤 라운드별로 `developer` → 변경 도메인의 reviewer(들) 자동 검토 루프 (P0 · P1 0건 도달까지, 최대 3회 iteration) 를 진행하고, 사이클 종료 후 `/qa --branch` 종합 검증을 안내한다.
+milestone 단위 multi-issue 사이클의 오케스트레이션 진입점. `gh issue view` 로 대상 이슈를 수집하고 의존성 그래프 + 라운드 계획을 산출한다. 계획 confirm 1회를 거친 뒤 라운드별로 `developer` → 변경 도메인의 reviewer(들) 자동 검토 루프 (P0 · P1 0건 도달까지, 최대 3회 iteration) 를 진행하고, 사이클 종료 후 `/qa --branch` 종합 검증을 안내한다.
+
+> **컨텍스트가 압축된 뒤 이어 갈 때** — 압축 뒤에는 이 본문의 앞부분만 컨텍스트에 다시 붙는다. 사이클 중간에 압축을 거쳤으면 `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md` 와 상태 파일(`/tmp/plan-<저장소 폴더명>-state.md` — Step 3 이 만든다)을 다시 읽고, 기록의 마지막 줄 다음부터 이어 간다. 지금이 몇 번째 라운드 · iteration 인지는 기억이 아니라 상태 파일로 센다.
 
 ## 언제 호출하는가
 
@@ -101,9 +104,27 @@ gh issue list --milestone "<milestone>" --state open --json number,title,body,la
 이대로 진행할까요? (수정 사항이 있으면 알려주세요)
 ```
 
-- "응 / ok / 진행" → Step 4
+- "응 / ok / 진행" → 확정된 계획서를 상태 파일에 적고 Step 4
 - 수정 요청 → 반영 후 계획서 재출력 + 재확인
 - "아니 / 취소" → 스킬 종료
+
+**상태 파일** — 계획과 진행 상태를 저장소 밖 임시 파일 하나에 둔다. 사이클은 길어서 도중에 컨텍스트가 압축될 수 있고, 그때 남는 것이 이 파일이다.
+
+```bash
+# PLAN_TMP: repo 루트명 유도 — 동시 세션·타 repo 충돌 방지 (qa 의 QA_TMP 와 동일 사고 클래스 방어)
+PLAN_TMP="/tmp/plan-$(basename "$(git rev-parse --show-toplevel)")"
+cat > "$PLAN_TMP-state.md" <<'EOF'
+<확정된 계획서 전문 — milestone · 작업 브랜치 · 의존성 그래프 · 라운드 표>
+
+## 진행 기록
+EOF
+```
+
+「진행 기록」 에는 상태가 바뀔 때마다 한 줄씩 덧붙인다 (`printf '%s\n' '<한 줄>' >> "$PLAN_TMP-state.md"`):
+
+- iteration 시작 — `Round N iter k 시작 <HEAD SHA> — 위임 #N, #P`
+- 격리 worktree 에 위임한 developer 의 완료와 이식 (Step 4a) — `#N 완료 <SHA> <worktree 경로>`, 이어서 `#N 이식 완료` / `#N 이식 충돌 → 단일 위임` / `#N 변경 없음`
+- Step 4c 판정 — `Round N iter k 판정 P0 a · P1 b → 다음 iteration / 라운드 종료` + 남은 findings 전부 (이슈 번호 · 등급 · `file:line` · 한 줄). P2 와 Pre-existing 도 적는다 — Step 5 가 여기서 가져다 등록한다.
 
 ### Step 4: 라운드 안 자동 검토 루프 (Iteration 1..N, 최대 3회)
 
@@ -124,11 +145,30 @@ gh issue list --milestone "<milestone>" --state open --json number,title,body,la
 - "/plan 스킬 Round N Iteration 1 에서 위임됨" 컨텍스트
 - 검증 방법 (unit / manual / E2E)
 - **재사용할 기존 부품 목록** — UI·공용 헬퍼를 새로 그리는 이슈면, 위임 전에 메인 세션이 같은 성격의 기존 부품(공용 카탈로그 + 다른 화면)을 grep 으로 찾아 `파일 경로 — 쓰일 자리` 로 적어 넘긴다. 시안(목업)만 넘기고 "시안대로" 로 끝내지 않는다. 시안 자체도 이 목록의 부품 모양으로 그린다
-- 작업 브랜치: Step 0 에서 확정된 브랜치명 (기본 컨벤션 `cycle/<slug>`. 단일 worktree 에서 라운드별 commit 누적)
+- 작업 브랜치: Step 0 에서 확정된 브랜치명 (기본 컨벤션 `cycle/<slug>`. 라운드별 commit 이 이 브랜치에 쌓인다). 단일 위임이면 developer 가 이 브랜치에 직접 commit 한다. 병렬 위임이면 이 줄 대신 아래 격리 worktree 지시를 준다 — developer 는 이 브랜치로 switch 하지 않는다.
 
-병렬 위임 가능한 이슈는 하나의 메시지에서 여러 `developer` 호출로 동시에 실행한다. 메인 세션은 iteration 1 시작 시점의 HEAD SHA 를 기록해 둔다 (Step 4b 의 RANGE 산출에 사용).
+병렬 위임 가능한 이슈는 하나의 메시지에서 여러 `developer` 호출로 동시에 실행한다. 메인 세션은 iteration 1 시작 시점의 HEAD SHA 를 상태 파일에 기록해 둔다 (Step 4b 의 RANGE 산출과 아래 격리 worktree 의 기준에 사용). developer 는 백그라운드로 떠서 호출이 곧바로 돌아온다 — 위임한 developer 의 완료 알림이 전부 온 뒤에 Step 4b 로 간다.
 
-**병렬 위임 시 commit 직렬화**: 병렬 developer 들은 단일 worktree·단일 브랜치를 공유하므로, 위임 프롬프트에 "commit 하지 말고 **미커밋 상태로 보고**" 를 명시한다 (동시 commit·amend 경합 실사고 방어). 모든 developer 종료 후 메인 세션이 REPORT 의 변경 파일 목록 기준으로 이슈별 commit 을 순차 생성한다. **단일 위임 시에는 developer 가 직접 commit** (현행 유지).
+**병렬 위임은 developer 마다 격리 worktree** — 한 메시지에서 developer 를 둘 이상 부를 때는 각 Agent 호출에 `isolation: "worktree"` 를 준다. 같은 작업 트리에서 동시에 고치면 서로의 미완성 변경이 자체 검증에 섞이고 commit 이 경합한다. 격리 worktree 는 작업 브랜치가 아니라 **저장소 기본 브랜치에서 갈라져 나오고 의존성 폴더가 없다**. 그래서 위임 프롬프트 맨 앞에 다음을 적는다:
+
+- 첫 명령으로 `git switch --detach <iteration 시작 SHA>` — 막 만들어진 worktree 를 작업 브랜치의 지금 상태로 옮긴다 (같은 저장소라 그 SHA 가 보인다). `git reset --hard` 는 쓰지 않는다 — 권한 모드에 따라 파괴적 명령으로 거부된다.
+- 검증 명령을 돌리기 전에 프로젝트의 의존성 설치 명령을 실행한다. gitignore 된 로컬 파일이 없어 못 돌린 검증은 REPORT 에 "미실행 — 사유" 로 적는다 (결합 상태 검증은 4b-1 이 작업 브랜치에서 다시 한다).
+- 작업을 그 자리에서 commit 으로 남기고 REPORT 의 Commit 줄에 SHA 를 적는다 — 미커밋으로 끝내지 않는다. 브랜치를 만들거나 push 하지 않는다.
+
+모든 developer 가 끝나면 메인 세션이 보고된 commit 을 작업 브랜치에 한 developer 씩 차례로 옮기고, 옮긴 worktree 를 지운다 (worktree 경로와 브랜치 이름은 그 developer 의 완료 알림에 온다 — 변경 없이 끝난 worktree 는 이미 지워져 알림에 없다):
+
+```bash
+git cherry-pick <iteration 시작 SHA>..<developer 가 보고한 SHA>
+git worktree remove <worktree 경로>
+git branch -d <worktree 브랜치>   # 기본 브랜치 끝을 가리킬 뿐인 빈 브랜치 — 지워지지 않으면 둔다
+```
+
+- 충돌하면 `git cherry-pick --abort` 로 되돌리고 worktree 는 똑같이 지운다. 나머지 developer 의 이식을 다 마친 뒤, 충돌한 이슈를 지금의 작업 브랜치 위에서 다시 하도록 한 건씩 차례로 **단일 위임**한다 (프롬프트에 충돌한 파일과 옮기지 못한 SHA 를 준다 — worktree 를 지워도 그 commit 은 `git show <SHA>` 로 보인다). 메인 세션이 충돌을 손으로 풀지 않는다.
+- 변경이 없다고 보고한 developer(이미 반영돼 있음 · 지적을 반박함)는 옮길 것이 없다 — 사유를 확인하고 넘어간다. 변경이 있는데 SHA 를 보고하지 않았으면 그 developer 를 이어서(SendMessage) commit 하게 한다.
+- 옮긴 범위에 의존성 목록 · lockfile 변경이 있으면 4b-1 전에 작업 브랜치에서 의존성 설치 명령을 돌린다 — 설치는 격리 worktree 안에서만 일어났다.
+- worktree 가 지워지지 않으면(미커밋 변경이 남았다 등) 억지로 지우지 않고 종료 보고에 경로를 적는다.
+
+**단일 위임은 격리하지 않는다** — developer 가 작업 브랜치의 작업 트리에서 직접 commit 한다.
 
 #### Step 4b: Iteration k — 검증 + 자동 리뷰
 
@@ -144,7 +184,6 @@ gh issue list --milestone "<milestone>" --state open --json number,title,body,la
 
 ```bash
 # 구체 명령은 프로젝트의 docs/development.md 또는 영역별 CLAUDE.md 가 권위
-# PLAN_TMP: repo 루트명 유도 — 동시 세션·타 repo 충돌 방지 (qa 의 QA_TMP 와 동일 사고 클래스 방어)
 PLAN_TMP="/tmp/plan-$(basename "$(git rev-parse --show-toplevel)")"
 <typecheck-cmd> > "$PLAN_TMP-round<N>-iter<k>-typecheck.txt" 2>&1 &
 <test-cmd>      > "$PLAN_TMP-round<N>-iter<k>-test.txt"      2>&1 &
@@ -164,6 +203,7 @@ wait
 
 - **4b-1 실행 시**: bash 와 같은 응답 내 동시 호출(진짜 병렬) — reviewer 는 bash 완료를 기다리지 않고 즉시 실행된다.
 - **4b-1 skip 시**: reviewer 단독 호출.
+- reviewer 도 백그라운드로 뜬다 — 호출한 reviewer 의 완료 알림이 전부 온 뒤에 Step 4c 로 간다. 알림 전에 결과를 추정해 판정하지 않는다.
 
 프롬프트에 다음을 포함:
 
@@ -191,7 +231,7 @@ wait
 - 이슈별로 매핑된 항목만 해당 이슈 담당 developer 에게 전달 — 무관한 피드백 섞임 방지
 - "/plan 스킬 Round N Iteration k+1 (P0 · P1 피드백 반영) 위임됨" 컨텍스트
 
-피드백이 여러 이슈에 분산되면 다시 병렬 위임. 메인 세션은 iteration k+1 시작 시점의 HEAD SHA 를 기록하고, **Step 4b 로 복귀**하여 자동 리뷰 → Step 4c 판정 → (필요 시) 다시 Step 4d 의 사이클을 돌린다.
+피드백이 여러 이슈에 분산되면 다시 병렬 위임 (Step 4a 의 격리 worktree 규칙 그대로 — 기준은 이 iteration 의 시작 SHA). 메인 세션은 iteration k+1 시작 시점의 HEAD SHA 를 기록하고, **Step 4b 로 복귀**하여 자동 리뷰 → Step 4c 판정 → (필요 시) 다시 Step 4d 의 사이클을 돌린다.
 
 ### Step 5: 라운드 종료 보고 + 가변 라운드
 
@@ -262,7 +302,7 @@ wait
 - **코드 직접 편집 X** — `developer` 서브에이전트 위임만. 메인 세션 = 오케스트레이터 원칙 (CLAUDE.md).
 - **PR 생성 / 코멘트 처리 X** — `/pr` / `/review-comments` 권위.
 - **릴리스 X** — `/release` 권위.
-- **출력물 파일 저장 X** — 계획서는 세션 인메모리 only. 임시 파일 / `docs/` 편집 / GitHub Issue 코멘트 게시 모두 기본 X. 컨텍스트 압축 위험 시 사용자가 명시 요청하면 GitHub Issue 코멘트 게시 예외 허용.
+- **저장소에 출력물을 남기지 않는다** — 계획서와 진행 상태는 저장소 밖 상태 파일(Step 3)에만 적는다. `docs/` 편집 / GitHub Issue 코멘트 게시는 기본 X (사용자가 명시 요청하면 GitHub Issue 코멘트 게시 가능).
 
 ---
 

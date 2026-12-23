@@ -7,6 +7,8 @@
  * 검사:
  *   manifest      marketplace.json 의 플러그인마다 폴더와 plugin.json 이 있고 이름이 같다
  *   frontmatter   skills/<이름>/SKILL.md 는 name(=폴더명) · description, agents/<이름>.md 는 name(=파일명) · description
+ *   frontmatter-field  스킬 · 에이전트 frontmatter 의 최상위 필드가 Claude Code 가 아는 이름이고, 플러그인 에이전트에서 무시되는
+ *                 필드가 아니며, model · effort · isolation 값이 허용 값이다 — Claude Code 는 모르는 필드를 오류 없이 무시한다
  *   link          md 의 상대 링크가 가리키는 파일 · 앵커가 있다 (코드 펜스 안과 `…` 가 든 예시 링크는 건너뛴다)
  *   plugin-path   스킬 · 에이전트 본문의 `${CLAUDE_PLUGIN_ROOT}/<경로>` 가 그 플러그인에 실재한다
  *   plugin-root   스킬 · 에이전트 본문이 아닌 md 의 코드 펜스 안에 `${CLAUDE_PLUGIN_ROOT}` 가 없다
@@ -69,6 +71,32 @@ for (const d of existsSync(join(ROOT, pluginRoot)) ? readdirSync(join(ROOT, plug
 }
 
 // ── frontmatter · plugin-path ───────────────────────────────────────────────
+// 필드 목록의 출처 — Claude Code 문서의 frontmatter 표. Claude Code 가 필드를 더해 이 검사가 새 필드를 막으면 표를 보고 여기에 더한다.
+//   스킬: https://code.claude.com/docs/en/skills (Frontmatter reference)
+//   플러그인 에이전트: https://code.claude.com/docs/en/plugins/components (Frontmatter fields in plugin agents)
+const SKILL_FIELDS = new Set([
+	"name", "description", "when_to_use", "argument-hint", "arguments", "disable-model-invocation", "user-invocable",
+	"allowed-tools", "disallowed-tools", "model", "effort", "context", "agent", "background", "hooks", "paths", "shell",
+	"metadata", "license", "compatibility",
+]);
+const AGENT_FIELDS = new Set([
+	"name", "description", "model", "effort", "maxTurns", "autoCompactWindow", "tools", "disallowedTools", "skills",
+	"memory", "background", "omitClaudeMd", "isolation", "color", "experimental",
+]);
+const AGENT_IGNORED_IN_PLUGIN = new Set(["permissionMode", "hooks", "mcpServers", "initialPrompt"]);
+const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
+const MODEL = /^(sonnet|opus|haiku|fable|inherit|claude-[a-z0-9-]+)$/;
+function checkFields(file, fm, isAgent) {
+	const known = isAgent ? AGENT_FIELDS : SKILL_FIELDS;
+	for (const key of Object.keys(fm)) {
+		if (isAgent && AGENT_IGNORED_IN_PLUGIN.has(key)) fail("frontmatter-field", file, `"${key}" 는 플러그인 에이전트에서 무시된다`);
+		else if (!known.has(key)) fail("frontmatter-field", file, `"${key}" 는 Claude Code 가 모르는 필드라 오류 없이 무시된다`);
+	}
+	const unquote = (v) => v.replace(/^["']|["']$/g, "");
+	if (fm.effort !== undefined && !EFFORTS.has(unquote(fm.effort))) fail("frontmatter-field", file, `effort "${fm.effort}" 는 허용 값(${[...EFFORTS].join(" · ")})이 아니다`);
+	if (isAgent && fm.model !== undefined && !MODEL.test(unquote(fm.model))) fail("frontmatter-field", file, `model "${fm.model}" 는 별칭(sonnet · opus · haiku · fable · inherit)도 모델 ID 도 아니다`);
+	if (isAgent && fm.isolation !== undefined && unquote(fm.isolation) !== "worktree") fail("frontmatter-field", file, `isolation 은 "worktree" 만 유효하다`);
+}
 const bodies = new Set(); // 스킬 · 에이전트 본문 (CLAUDE_PLUGIN_ROOT 가 치환되는 파일)
 for (const dir of plugins) {
 	const skills = tracked(`${dir}/skills/*/SKILL.md`).map((f) => [f, basename(dirname(f))]);
@@ -81,6 +109,7 @@ for (const dir of plugins) {
 		else {
 			if (fm.name !== expected) fail("frontmatter", file, `name "${fm.name ?? ""}" 이 "${expected}" 가 아니다`);
 			if (!fm.description) fail("frontmatter", file, "description 이 비었다");
+			checkFields(file, fm, file.includes("/agents/"));
 		}
 		for (const m of text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([A-Za-z0-9_./-]*[A-Za-z0-9_/-])/g)) {
 			if (!existsSync(join(ROOT, dir, m[1])))
