@@ -97,7 +97,7 @@ gh issue list --milestone "<milestone>" --state open --json number,title,body,la
 - 각 라운드 안: developer + 변경 도메인의 reviewer(들) 자동 루프 (P0 · P1 0건까지, 최대 3회 iteration) — 도메인이 여럿이면 reviewer 들이 같은 응답에서 병렬 호출
 - 모든 라운드 완료 → `/qa --branch` 실행 (사이클 종합 검증)
 - 라운드 3회 소진 후 P0 · P1 잔여 → 묻지 않고 Round N+1 추가 (Round N+1 도 3회 소진하면 그때 stop + 보고)
-- P1 → 같은 라운드에서 처리 (P0 와 같은 루프, 3회 상한 공유). P2 → qa 의 "P2 라운드 종결 규칙"(조건부 유예 원칙) 준용.
+- P1 → 같은 라운드에서 처리 (P0 와 같은 루프, 3회 상한 공유). P2 → 고치지 않는다 (qa 「P2 처리」).
 
 ---
 
@@ -124,7 +124,7 @@ EOF
 
 - iteration 시작 — `Round N iter k 시작 <HEAD SHA> — 위임 #N, #P`
 - 격리 worktree 에 위임한 developer 의 완료와 이식 (Step 4a) — `#N 완료 <SHA> <worktree 경로>`, 이어서 `#N 이식 완료` / `#N 이식 충돌 → 단일 위임` / `#N 변경 없음`
-- Step 4c 판정 — `Round N iter k 판정 P0 a · P1 b → 다음 iteration / 라운드 종료` + 남은 findings 전부 (이슈 번호 · 등급 · `file:line` · 한 줄). P2 와 Pre-existing 도 적는다 — Step 5 가 여기서 가져다 등록한다.
+- Step 4c 판정 — `Round N iter k 판정 P0 a · P1 b → 다음 iteration / 라운드 종료` + 남은 findings 전부 (이슈 번호 · 등급 · `file:line` · 한 줄). Pre-existing 도 적는다 — Step 5 가 여기서 가져다 등록한다. P2 는 개수만 적는다.
 
 ### Step 4: 라운드 안 자동 검토 루프 (Iteration 1..N, 최대 3회)
 
@@ -219,7 +219,7 @@ wait
 
 검증 P0 소스 + 4b-2 reviewer 의 P0 · P1 을 합산해 판정한다. 검증 P0 소스는 4b-1 실행 여부에 따라 결정된다: 4b-1 실행 시 → 4b-1 결과; 4b-1 skip 시 → developer REPORT 의 exit-code.
 
-- **P0 == 0 AND P1 == 0** → 루프 정상 종료, Step 5 로 이동 (P2 는 잔여 findings 로 보고만)
+- **P0 == 0 AND P1 == 0** → 루프 정상 종료, Step 5 로 이동 (P2 는 개수만 보고)
 - **P0 + P1 > 0 AND iteration < 3** → 다음 iteration 진행 (Step 4d)
 - **P0 + P1 > 0 AND iteration == 3** → 루프 강제 종료, Step 5 로 이동. 잔여 P0 · P1 을 라운드 보고에 명시.
 
@@ -227,7 +227,7 @@ wait
 
 `developer` 서브에이전트를 재호출한다. 프롬프트에 다음을 포함:
 
-- 직전 iteration reviewer findings 중 **P0 · P1 항목**, 이슈별 매핑 그대로 (P2 는 전달 X — qa 의 "P2 라운드 종결 규칙")
+- 직전 iteration reviewer findings 중 **P0 · P1 항목**, 이슈별 매핑 그대로 (P2 는 전달 X — qa 「P2 처리」)
 - 이슈별로 매핑된 항목만 해당 이슈 담당 developer 에게 전달 — 무관한 피드백 섞임 방지
 - "/plan 스킬 Round N Iteration k+1 (P0 · P1 피드백 반영) 위임됨" 컨텍스트
 - 같은 증상이 다시 지적된 항목은 이전 iteration 의 수정 시도 요약과 횟수 — developer 는 매번 새로 떠서 이 기록 없이는 "같은 증상 3회" 를 세지 못한다
@@ -259,14 +259,14 @@ wait
 
 다음 단계:
 1. 잔여 P0 · P1 이 있으면 (루프 3회 소진 시) 자동으로 Round N+1 을 추가했습니다.
-2. Pre-existing(이 라운드가 만들지 않은 결함) 은 `/create-issue` 를 묻지 않고 호출해 등록했습니다. P2 는 qa 의 "P2 라운드 종결 규칙"(조건부 유예)을 따릅니다.
+2. Pre-existing(이 라운드가 만들지 않은 결함) 은 `/create-issue` 를 묻지 않고 호출해 등록했습니다. P2 는 고치지 않고 개수만 보고합니다(qa 「P2 처리」).
 3. 모든 라운드 완료 후 `/qa --branch` 로 사이클 종합 검증(build 포함)을 진행합니다 — `/qa` 의 책임 경계는 [qa/SKILL.md](../qa/SKILL.md) 의 "/plan 자동 iteration 과의 책임 경계" 섹션 참조.
 ```
 
 **가변 라운드 처리**:
 
 - 잔여 P0·P1 (3회 소진 후) → 묻지 않고 Round N+1 을 추가해 동일한 자동 검토 루프를 반복한다. 단, developer REPORT 비고에 "같은 증상 3회 실패 — 구조 의심" 이 있으면 Round N+1 대신 stop + 보고. Round N+1 도 3회 소진하면 stop + 보고(아키텍처 의심 신호).
-- P1 → 같은 루프에서 P0 와 함께 처리 (3회 상한 공유). P2 → qa "P2 라운드 종결 규칙" 준용.
+- P1 → 같은 루프에서 P0 와 함께 처리 (3회 상한 공유). P2 → 고치지 않는다 (qa 「P2 처리」).
 - 남은 라운드가 있으면 Step 4 로 복귀.
 
 ### Step N: 최종 리포트 (사이클 완료 → /release 안내)
@@ -297,7 +297,7 @@ wait
 - **confirm 은 계획(Step 3) 1회뿐** — 그 뒤 라운드 시작·종료·다음 라운드 착수는 자동 진행한다. 멈추는 건 사용자만 줄 수 있는 입력이 필요할 때뿐.
 - **라운드당 최대 3회 iteration** — developer + 자동 리뷰가 한 iteration. 종료 조건은 P0 · P1 0건 (정상) 또는 3회 소진 (강제). 자동 루프는 **P0·P1 해결을 시도**하고, P2 는 qa 규칙대로 처리한다. 3회 후에도 남으면 자동으로 Round N+1 을 추가한다.
 - **`docs/` 파일 편집 X** — `/plan` 범위 외.
-- **새 GitHub Issue 생성 X** — `/create-issue` 권위. Pre-existing 은 `/create-issue` 를 묻지 않고 호출해 등록한다 (P2 처리는 qa "P2 라운드 종결 규칙" 준용).
+- **새 GitHub Issue 생성 X** — `/create-issue` 권위. Pre-existing 은 `/create-issue` 를 묻지 않고 호출해 등록한다 (P2 는 이슈로도 등록하지 않는다 — qa 「P2 처리」).
 - **설계 결정 X** — architect 에이전트에 위임. `/plan` 은 architect 호출을 "권고"만 한다.
 - **코드 직접 편집 X** — `developer` 서브에이전트 위임만. 메인 세션 = 오케스트레이터 원칙 (CLAUDE.md).
 - **PR 생성 X** — `/pr` 권위.

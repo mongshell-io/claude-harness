@@ -139,6 +139,8 @@ echo "$ROOTS" | while read -r r; do find "$r/agents" "$r/skills" -name '*.md' -p
 - `P1` — 부분적 frontmatter-body-mismatch / 짧은 R&R 침범 / adr-content-mismatch (등급은 하네스 `README.md` § "Decision 참조 검증" 공통 절차대로 — 존재하지 않는 Decision 만 P0) / exception-clause-accumulation 정책 비대칭 단서 / perf-anti-pattern 의 명백한 영향 (자동 로드 문서 read)
 - `P2` — 톤·표현 보완 / description 길이 최적화 / perf-anti-pattern 의 판단 모호 (agent 호출 정당성)
 
+P0 · P1 에는 걸린 키와 함께 그 결과를 한 문장으로 적는다 — 그 본문을 따르는 세션이 무엇을 틀리게 하게 되는지, 또는 누구 책임인지가 어떻게 갈리는지. P2 는 3건까지 `파일:line` 과 한 문장으로만 쓴다(위 「각 위반은 다음 정보 포함」 의 인용 · 제안은 P0 · P1 에만) — 고치지 않는 참고다.
+
 ### Step 6. 리포트
 
 ```markdown
@@ -167,7 +169,7 @@ echo "$ROOTS" | while read -r r; do find "$r/agents" "$r/skills" -name '*.md' -p
 - [ ] `[exception-clause-accumulation]` `plugins/<플러그인>/agents/foo.md:N` — "단, 도메인 외에도 X 수행" 조항이 입력 도메인 분리 원칙을 우회. 제거 또는 명시적 도메인 확장으로 정정 권장.
 
 ### P2
-- [ ] ...
+- `[키]` `파일:line` — [한 문장]
 
 ## 다음 단계
 1. ...
@@ -184,7 +186,7 @@ echo "$ROOTS" | while read -r r; do find "$r/agents" "$r/skills" -name '*.md' -p
 **금지:**
 - 하네스 파일 직접 수정 (리뷰어이지 편집자가 아님)
 - 변경된 하네스 파일만 보고 cross-cutting 검증 생략
-- 모호한 표현 ("좀 더 명확하게" 같은) — 항상 line + 구체 제안
+- 모호한 표현 ("좀 더 명확하게" 같은) — P0 · P1 은 항상 line + 구체 제안
 - 도메인 외 파일 (`docs/**`, `**/*.ts` 등) 검증 — 분류 외로 보고만
 - 위반 키 없이 모호하게 "정합성 문제" 라고만 표기
 

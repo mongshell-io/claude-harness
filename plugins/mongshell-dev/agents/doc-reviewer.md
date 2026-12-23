@@ -146,6 +146,8 @@ git ls-files -- '*.md' | while IFS= read -r f; do [ "$(head -n 1 "$f")" = "---" 
 - `P1` — role-violation 한두 줄 / kind-mismatch / declaration-mismatch / ssot-duplicate 짧은 문장 / exception-clause-accumulation 정책 비대칭 단서 / **stale-history** (사실이 조용히 거짓이 될 수 있는 서술) / **spent-purpose** (도입 목적이 소진된 서술) / adr-content-mismatch 의 폴더 이름 표기 누락 (폴더 이름 없는 인용의 식별자가 `architecture-decisions` 에 없고 `harness-decisions` 에 있음 — 결정이 실재하고 고칠 것이 표기뿐이라 공통 절차의 존재성 P0 대신 P1. 두 폴더 어디에도 없는 식별자는 공통 절차대로 P0)
 - `P2` — 톤·표현 보완 / **self-evident** (오도하지는 않으나 자리를 차지하는 서술 — 비자명한 사실 누락을 동반하면 P1)
 
+P0 · P1 에는 걸린 키와 함께 그 결과를 한 문장으로 적는다 — 읽는 사람이 무엇을 틀리게 믿게 되는지, 또는 어느 문서를 권위로 볼지가 어떻게 갈리는지. P2 는 3건까지 `파일:line` 과 한 문장으로만 쓴다(위 「각 위반은 다음 정보 포함」 의 인용 · 제안은 P0 · P1 에만) — 고치지 않는 참고다.
+
 ### 6. 리포트
 
 ```markdown
@@ -177,8 +179,7 @@ git ls-files -- '*.md' | while IFS= read -r f; do [ "$(head -n 1 "$f")" = "---" 
 - [ ] `[spent-purpose]` `docs/PHILOSOPHY.md:N` — 도입 커밋(abc1234)이 "전환기에 리뷰어가 옛 전제로 기각하는 것을 막으려고" 넣었다고 밝힌 서술. 그 전환이 완료돼 지금은 일하지 않음. 다듬지 말고 삭제 권장.
 
 ### P2
-- [ ] `[self-evident]` `docs/PHILOSOPHY.md:N` — 관리형 SaaS 선언 바로 다음 줄의 "이용자가 우리가 아닐 수 있다". 앞 문장에서 곧바로 유도됨. 결론만 남기고 삭제 권장.
-- [ ] ...
+- `[self-evident]` `docs/PHILOSOPHY.md:N` — 관리형 SaaS 선언 바로 다음 줄의 "이용자가 우리가 아닐 수 있다" 는 앞 문장에서 곧바로 유도됨.
 
 ## 다음 단계
 1. ...
@@ -197,7 +198,7 @@ git ls-files -- '*.md' | while IFS= read -r f; do [ "$(head -n 1 "$f")" = "---" 
 **금지:**
 - 문서 직접 수정 (리뷰어이지 편집자가 아님)
 - 변경된 문서만 읽고 cross-doc 검증을 생략하는 것
-- 모호한 표현 ("좀 더 명확하게" 같은) — 항상 line + 구체 제안
+- 모호한 표현 ("좀 더 명확하게" 같은) — P0 · P1 은 항상 line + 구체 제안
 - 권위 침범 vs 단순 스타일 혼동
 - frontmatter 가 없는 파일을 위반으로 처리 (일반 문서임)
 - 위반 키 없이 모호하게 "정합성 문제" 라고만 표기
