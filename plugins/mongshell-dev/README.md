@@ -35,7 +35,6 @@ flowchart LR
 
     subgraph MERGE["머지"]
         PR["/pr"]
-        RV["/review-comments"]
     end
 
     subgraph RELEASE_GRP["릴리스"]
@@ -67,14 +66,10 @@ flowchart LR
     QA -.->|doc 도메인| DR_AGENT
     QA -.->|harness 도메인| HR_AGENT
     QA --> PR
-    PR --> RV
-    RV -.->|PR 리뷰 코멘트 수정 위임| DEV_AGENT
-    RV --> RL
+    PR --> RL
 ```
 
 > 도메인별 라우팅 권위는 아래 "Reviewer 라우팅" 표 — caller (`/qa` 등) 가 변경 파일을 입력 도메인으로 분기.
->
-> 규율 스킬(`verification-before-completion` · `systematic-debugging`)은 흐름의 한 단계가 아니라 상황 트리거라 흐름도에 없다 — 아래 "호출 방식".
 
 ---
 
@@ -184,10 +179,7 @@ skill / agent 가 참조하는 프로젝트 권위 문서(`docs/**`, 영역별 `
 
 ## 호출 방식
 
-- **절차 스킬** (`/create-issue` · `/plan` · `/qa` · `/pr` · `/review-comments` · `/release`) — 사용자의 명시 호출로 시작한다. 개발 흐름에 영향을 주므로 모델이 상황을 보고 스스로 시작하지 않는다. 다른 절차 스킬이 자기 절차의 한 단계로 부르는 것(`/pr` 이 통과 기록이 없을 때 `/qa --branch` 를, `/plan` 이 이슈화할 때 `/create-issue` 를)은 각 SKILL.md 가 정한 대로다.
-- **규율 스킬** (`verification-before-completion` · `systematic-debugging`) — 상황이 트리거라 명시 호출 없이 적용한다. 각 SKILL.md 의 description 이 적용 조건을 말하고, 메인 세션과 developer 가 그 상황(완료 주장 직전 · 버그를 만났을 때)에서 스스로 따른다. 판단 기준과 순서를 더할 뿐 새 실행 흐름(위임 · commit · 외부 발신)을 열지 않으므로 우발적 실행의 위험이 없다 — 위임 여부는 여전히 루트 `CLAUDE.md` 오케스트레이터 규칙이 정한다.
-
-규율 스킬은 [obra/superpowers](https://github.com/obra/superpowers) (MIT) 에서 옮겨 왔다 — 라이선스 고지는 [LICENSE.superpowers](./LICENSE.superpowers).
+스킬(`/create-issue` · `/plan` · `/qa` · `/pr` · `/release`)은 사용자의 명시 호출로 시작한다. 개발 흐름에 영향을 주므로 모델이 상황을 보고 스스로 시작하지 않는다. 다른 스킬이 자기 절차의 한 단계로 부르는 것(`/pr` 이 통과 기록이 없을 때 `/qa --branch` 를, `/plan` 이 이슈화할 때 `/create-issue` 를)은 각 SKILL.md 가 정한 대로다.
 
 ## 에이전트 기본 모델
 
@@ -199,7 +191,7 @@ skill / agent 가 참조하는 프로젝트 권위 문서(`docs/**`, 영역별 `
 ## 에이전트 도구 범위
 
 - 각 에이전트 frontmatter 의 `tools:` 가 권위다. 적지 않으면 세션의 도구 전부(연결된 MCP 서버 포함)를 물려받고, 쓰지 않는 도구의 정의까지 매 턴 컨텍스트에 싣는다 — 그래서 모든 에이전트가 자기 일에 쓰는 도구만 적는다.
-- developer 는 파일 읽기 · 쓰기 · 셸과 규율 스킬 호출(`Skill`)만 가진다. 브라우저 확인과 저장소 밖 서비스 조회는 메인 세션이 하고, developer 에게는 그 결과를 브리프로 준다 — `/qa` 의 browser 검증이 메인 세션 몫인 것과 같은 축이다.
+- developer 는 파일 읽기 · 쓰기 · 셸과 스킬 호출(`Skill`)만 가진다. 스킬 호출은 작업에 필요한 참조를 읽는 용도다 — 절차 스킬은 메인 세션이 부른다. 브라우저 확인과 저장소 밖 서비스 조회는 메인 세션이 하고, developer 에게는 그 결과를 브리프로 준다 — `/qa` 의 browser 검증이 메인 세션 몫인 것과 같은 축이다.
 - 서브에이전트가 직접 브라우저 · MCP 도구를 써야 하는 위임은 developer 가 아니라 Claude Code 내장 범용 에이전트(`tools` 를 적지 않아 도구를 전부 물려받는다)에 맡긴다.
 - 도구를 더할 때는 실제 사용 기록(어느 도구를 몇 번의 실행에서 썼는가)을 근거로 한다.
 
