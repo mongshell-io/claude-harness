@@ -120,10 +120,11 @@ cat > "$PLAN_TMP-state.md" <<'EOF'
 EOF
 ```
 
-「진행 기록」 에는 iteration 을 시작할 때와 Step 4c 판정을 낸 직후에 한 줄씩 덧붙인다 (`printf '%s\n' '<한 줄>' >> "$PLAN_TMP-state.md"`):
+「진행 기록」 에는 상태가 바뀔 때마다 한 줄씩 덧붙인다 (`printf '%s\n' '<한 줄>' >> "$PLAN_TMP-state.md"`):
 
-- `Round N iter k 시작 <HEAD SHA> — 위임 #N, #P`
-- `Round N iter k 판정 P0 a · P1 b → 다음 iteration / 라운드 종료` + 다음 iteration 에 넘길 잔여 findings (이슈 번호 · `file:line` · 한 줄)
+- iteration 시작 — `Round N iter k 시작 <HEAD SHA> — 위임 #N, #P`
+- 격리 worktree 에 위임한 developer 의 완료와 이식 (Step 4a) — `#N 완료 <SHA> <worktree 경로>`, 이어서 `#N 이식 완료` / `#N 이식 충돌 → 단일 위임` / `#N 변경 없음`
+- Step 4c 판정 — `Round N iter k 판정 P0 a · P1 b → 다음 iteration / 라운드 종료` + 남은 findings 전부 (이슈 번호 · 등급 · `file:line` · 한 줄). P2 와 Pre-existing 도 적는다 — Step 5 가 여기서 가져다 등록한다.
 
 ### Step 4: 라운드 안 자동 검토 루프 (Iteration 1..N, 최대 3회)
 
@@ -144,7 +145,7 @@ EOF
 - "/plan 스킬 Round N Iteration 1 에서 위임됨" 컨텍스트
 - 검증 방법 (unit / manual / E2E)
 - **재사용할 기존 부품 목록** — UI·공용 헬퍼를 새로 그리는 이슈면, 위임 전에 메인 세션이 같은 성격의 기존 부품(공용 카탈로그 + 다른 화면)을 grep 으로 찾아 `파일 경로 — 쓰일 자리` 로 적어 넘긴다. 시안(목업)만 넘기고 "시안대로" 로 끝내지 않는다. 시안 자체도 이 목록의 부품 모양으로 그린다
-- 작업 브랜치: Step 0 에서 확정된 브랜치명 (기본 컨벤션 `cycle/<slug>`. 단일 worktree 에서 라운드별 commit 누적)
+- 작업 브랜치: Step 0 에서 확정된 브랜치명 (기본 컨벤션 `cycle/<slug>`. 라운드별 commit 이 이 브랜치에 쌓인다). 단일 위임이면 developer 가 이 브랜치에 직접 commit 한다. 병렬 위임이면 이 줄 대신 아래 격리 worktree 지시를 준다 — developer 는 이 브랜치로 switch 하지 않는다.
 
 병렬 위임 가능한 이슈는 하나의 메시지에서 여러 `developer` 호출로 동시에 실행한다. 메인 세션은 iteration 1 시작 시점의 HEAD SHA 를 상태 파일에 기록해 둔다 (Step 4b 의 RANGE 산출과 아래 격리 worktree 의 기준에 사용). developer 는 백그라운드로 떠서 호출이 곧바로 돌아온다 — 위임한 developer 의 완료 알림이 전부 온 뒤에 Step 4b 로 간다.
 
@@ -154,15 +155,18 @@ EOF
 - 검증 명령을 돌리기 전에 프로젝트의 의존성 설치 명령을 실행한다. gitignore 된 로컬 파일이 없어 못 돌린 검증은 REPORT 에 "미실행 — 사유" 로 적는다 (결합 상태 검증은 4b-1 이 작업 브랜치에서 다시 한다).
 - 작업을 그 자리에서 commit 으로 남기고 REPORT 의 Commit 줄에 SHA 를 적는다 — 미커밋으로 끝내지 않는다. 브랜치를 만들거나 push 하지 않는다.
 
-모든 developer 가 끝나면 메인 세션이 보고된 commit 을 작업 브랜치에 차례로 옮긴다:
+모든 developer 가 끝나면 메인 세션이 보고된 commit 을 작업 브랜치에 한 developer 씩 차례로 옮기고, 옮긴 worktree 를 지운다 (worktree 경로와 브랜치 이름은 그 developer 의 완료 알림에 온다 — 변경 없이 끝난 worktree 는 이미 지워져 알림에 없다):
 
 ```bash
 git cherry-pick <iteration 시작 SHA>..<developer 가 보고한 SHA>
+git worktree remove <worktree 경로>
+git branch -d <worktree 브랜치>   # 기본 브랜치 끝을 가리킬 뿐인 빈 브랜치 — 지워지지 않으면 둔다
 ```
 
-- 충돌하면 `git cherry-pick --abort` 로 되돌리고, 그 이슈만 지금의 작업 브랜치 위에서 다시 하도록 **단일 위임**한다 (프롬프트에 충돌한 파일과 옮기지 못한 SHA 를 준다). 메인 세션이 충돌을 손으로 풀지 않는다.
-- SHA 를 보고하지 않았으면 그 developer 를 이어서(SendMessage) commit 하게 한다.
-- 격리 worktree 는 손으로 지우지 않는다 — Claude Code 가 치운다.
+- 충돌하면 `git cherry-pick --abort` 로 되돌리고 worktree 는 똑같이 지운다. 나머지 developer 의 이식을 다 마친 뒤, 충돌한 이슈를 지금의 작업 브랜치 위에서 다시 하도록 한 건씩 차례로 **단일 위임**한다 (프롬프트에 충돌한 파일과 옮기지 못한 SHA 를 준다 — worktree 를 지워도 그 commit 은 `git show <SHA>` 로 보인다). 메인 세션이 충돌을 손으로 풀지 않는다.
+- 변경이 없다고 보고한 developer(이미 반영돼 있음 · 지적을 반박함)는 옮길 것이 없다 — 사유를 확인하고 넘어간다. 변경이 있는데 SHA 를 보고하지 않았으면 그 developer 를 이어서(SendMessage) commit 하게 한다.
+- 옮긴 범위에 의존성 목록 · lockfile 변경이 있으면 4b-1 전에 작업 브랜치에서 의존성 설치 명령을 돌린다 — 설치는 격리 worktree 안에서만 일어났다.
+- worktree 가 지워지지 않으면(미커밋 변경이 남았다 등) 억지로 지우지 않고 종료 보고에 경로를 적는다.
 
 **단일 위임은 격리하지 않는다** — developer 가 작업 브랜치의 작업 트리에서 직접 commit 한다.
 

@@ -13,7 +13,7 @@ argument-hint: "[--branch] [--build] [--security] [--gemini] [--deepseek] [--ski
 
 작업 마무리 직전 검증 단일 진입점. 변경 도메인을 매칭해 toolchain 검증(bash)과 reviewer(Agent)들을 병렬 실행하고, 결과를 공통 분류 등급(`${CLAUDE_PLUGIN_ROOT}/README.md` § "공통 분류 등급" — 아래에서 「하네스 README」 는 이 파일)으로 통일 분류해 리포트한다. **어떤 검증이 언제 도는지의 단일 권위 = Step 1 조건표** (옵션 정의는 Step 0 — 다른 곳에 매트릭스를 복제하지 않는다). .md 파일의 frontmatter 깨짐은 로딩 시점에 자연 검출된다.
 
-> **컨텍스트가 압축된 뒤 이어 갈 때** — 압축 뒤에는 이 본문의 앞부분만 컨텍스트에 다시 붙는다. 절차 중간에 압축을 거쳤으면 `${CLAUDE_PLUGIN_ROOT}/skills/qa/SKILL.md` 를 다시 읽고 이어 간다(Step 4 이후의 분류표 · 리포트 형식 · marker 블록이 뒤쪽에 있다).
+> **컨텍스트가 압축된 뒤 이어 갈 때** — 압축 뒤에는 이 본문의 앞부분만 컨텍스트에 다시 붙는다. 절차 중간에 압축을 거쳤으면 `${CLAUDE_PLUGIN_ROOT}/skills/qa/SKILL.md` 를 다시 읽고 이어 간다(Step 4 이후의 분류표 · 리포트 형식 · marker 블록이 뒤쪽에 있다). 재검증 중이었으면 `${CLAUDE_PLUGIN_ROOT}/references/qa-reverify.md` 도 다시 읽는다.
 
 ## 언제 호출하는가
 

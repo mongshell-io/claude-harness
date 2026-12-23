@@ -50,7 +50,7 @@ description: >-
 
 ## 하네스 안에서
 
-- **메인 세션이 developer 보고를 받을 때** — REPORT 의 숫자 exit code 는 developer 가 낸 증거다. 메인은 그와 별개로 `git diff --stat`(격리 worktree 에 위임했으면 보고된 SHA 를 `git show --stat <SHA>`)으로 변경이 실제로 존재하는지, 변경 파일이 할당 범위와 맞는지 확인한 뒤 다음 단계로 간다. 결합 상태 판정은 `/plan` 의 2층 검증 모델(하네스 README "검증 명령 실행 책임")을 따른다 — `/plan` 이 재실행을 건너뛰는 경우, 메인은 "통과" 를 developer REPORT 의 숫자 exit code 를 인용해 말하고 직접 재실행하지 않는다. 증거의 출처를 밝히는 것이 이 스킬의 요구다.
+- **메인 세션이 developer 보고를 받을 때** — REPORT 의 숫자 exit code 는 developer 가 낸 증거다. 메인은 그와 별개로 `git diff --stat`(격리 worktree 에 위임했으면 `git diff --stat <위임 때 준 기준 SHA>..<보고된 SHA>`)으로 변경이 실제로 존재하는지, 변경 파일이 할당 범위와 맞는지 확인한 뒤 다음 단계로 간다. 결합 상태 판정은 `/plan` 의 2층 검증 모델(하네스 README "검증 명령 실행 책임")을 따른다 — `/plan` 이 재실행을 건너뛰는 경우, 메인은 "통과" 를 developer REPORT 의 숫자 exit code 를 인용해 말하고 직접 재실행하지 않는다. 증거의 출처를 밝히는 것이 이 스킬의 요구다.
 - **developer 가 완료를 선언할 때** — UNDERSTAND 에서 적은 "성공 기준 1줄" 을 다시 읽고 대조한 결과를 REPORT 에 남긴다.
 - **PR 직전** — 머지 전 검증의 권위는 `/qa --branch` 다. 이 스킬은 그 앞단에서 "검증 없이 완료라고 말하지 않는다" 만 지킨다.
 
