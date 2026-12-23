@@ -3,7 +3,7 @@
 	"owner": {
 		"name": "Mongshell"
 	},
-	"description": "Mongshell 개인 Claude Code 마켓플레이스 — 개발 하네스·운영 도구 플러그인.",
+	"description": "Mongshell 개인 Claude Code 마켓플레이스 — 개발 하네스·운영 도구·셀러 운영 에이전트 플러그인.",
 	"metadata": {
 		"pluginRoot": "./plugins"
 	},
@@ -21,6 +21,13 @@
 			"description": "운영 도구 — Claude Code 가 Slack 봇으로 OpenClaw 에게 직접 요청하고 스레드에서 답을 읽는 브리지(openclaw 스킬 + openclaw-slack 스크립트). 봇 토큰은 PC 별 macOS 키체인.",
 			"category": "productivity",
 			"tags": ["openclaw", "slack", "korean"]
+		},
+		{
+			"name": "mongshell-seller",
+			"source": "./plugins/mongshell-seller",
+			"description": "셀러 운영 에이전트 — 주간 운영 회의(weekly-review): 광고·재고·상품 분석가 → 검증자(같은 도구로 다시 조회해 대조) → 제안자. 셀캐디·감바우 MCP 를 읽기 전용으로 쓰고 결과를 Slack 채널에 올린다.",
+			"category": "productivity",
+			"tags": ["seller", "multi-agent", "korean"]
 		}
 	]
 }
