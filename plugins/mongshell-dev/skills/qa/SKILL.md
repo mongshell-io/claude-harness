@@ -219,9 +219,11 @@ Step 1 의 UI 변경 판정에서 UI 변경이 확인됐고 `--branch` 인 경�
 | harness-core 마커 정합 | — | `$QA_TMP/harness-core.txt` 가 비어있지 않음 (정본 블록 재복사 필요 — 자리표시 · 사람이 머지 · High 경로 나열은 프로젝트 값 유지) | — |
 | code-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
 | security-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
-| browser | console error 또는 보호 라우트 미렌더 → P0 | 비핵심 network failed → P1 | screenshot 시각 이상(주관) → P2 |
+| browser | console error 또는 보호 라우트 미렌더 → P0 | 비핵심 network failed → P1 | 화면을 쓰는 데 지장이 있는 시각 이상(겹침 · 잘림 · 안 보이는 버튼) → P1 / 그 밖의 시각 이상(주관) → P2 |
 | doc-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
 | harness-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
+
+P2 를 리포트에 어떻게 싣는지와 P1 로 올려 싣는 경우는 아래 「P2 처리」 를 따른다.
 
 toolchain 검증(typecheck/test/lint/정적 검사 전수/build/schema) 실패는 stop 하지 않는다 — P0 분류 후 리포트에 포함한다.
 
@@ -254,10 +256,10 @@ toolchain 검증(typecheck/test/lint/정적 검사 전수/build/schema) 실패�
 -->
 
 ### P1 (권장)
-- [ ] [code-reviewer] `src/foo/bar.ts:78` — co-located 테스트 누락
+- [ ] [code-reviewer] `src/foo/bar.ts:78` — 새 분기를 지나는 테스트가 없음
 
-### P2
-- [ ] [code-reviewer] `src/foo/bar.ts:90` — 변수명 명확도 개선
+### P2 (참고 — 고치지 않음)
+c건 (code-reviewer 2 · doc-reviewer 1) — 목록은 싣지 않는다 (「P2 처리」)
 
 ### Pre-existing (이 변경이 만들지 않음 — 머지 게이트 비포함)
 - [ ] [code-reviewer] `src/foo/old.ts:5` — 변경 전부터 있던 결함 (이슈화 후보)
@@ -338,15 +340,14 @@ git rev-parse HEAD > "/tmp/qa-$(basename "$(git rev-parse --show-toplevel)").las
 - "고쳐줘" — P0 부터 `developer` 서브에이전트에 위임한다.
 - "릴리스" — `/release vX.Y.Z` 별도 호출을 안내한다. `/qa --branch` 통과가 /pr 의 marker 게이트 입력이 된다. **PR 생성 전** `/qa --branch` 실행이 권장되는 위치 — /pr Step 0 marker 게이트에서 확인됨.
 
-## P2 라운드 종결 규칙
+## P2 처리
 
-**P2 는 재검증 재진입 트리거가 아니다.** findings 수정의 in-round 마감 대상은 P0/P1 까지.
+P2 는 고치지 않는다 — 지적은 사실이지만 그대로 머지해도 손해가 없는 것이다(하네스 README 「공통 분류 등급」).
 
-P2 의 기본 처리는 조건부 유예 원칙에 따른다:
-- 트리거가 코드-로컬(해당 함수·파일 범위)이면 해당 위치 주석으로 기록.
-- 외부 의존성·시간 기반 조건이면 이슈로 등록.
-
-사용자가 명시 요청하면 P2 도 in-round 처리 가능 (기본값만 보류).
+- 리포트에는 개수만 싣는다(Step 5). 목록을 옮겨 적지 않고, 코드 주석이나 이슈로 남기지도 않는다.
+- `developer` 에 전달하지 않는다. 재검증 재진입 트리거로도 세지 않는다 — findings 수정의 마감 대상은 P0 · P1 까지.
+- reviewer 가 P2 로 낸 것이나 browser 검증에서 본 것이 손해가 나는 결함으로 읽히면(어떤 상황에서 누가 무엇을 잃는지가 보고에 보이면) P1 로 올려 싣는다. 반대 방향(P1 → P2)으로는 내리지 않는다.
+- 사용자가 P2 를 보여 달라거나 고쳐 달라고 하면 그때 reviewer 보고와 browser 검증의 P2 목록을 보여 주고 처리한다.
 
 ## 재검증 (findings 수정 후 재호출)
 
