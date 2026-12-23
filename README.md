@@ -100,7 +100,7 @@ claude-harness/
 ├── plugins/mongshell-dev/            # 개발 하네스
 │   ├── README.md                     #   흐름도·라우팅·공통 정의·본문 작성 가이드 (cross-cutting 정의의 권위)
 │   ├── agents/                       #   architect·developer·*-reviewer
-│   ├── skills/                       #   절차 스킬(create-issue·plan·qa·pr·review-comments·release) + 규율 스킬
+│   ├── skills/                       #   절차 스킬(create-issue·plan·qa·pr·release)
 │   ├── references/                   #   필요할 때 읽는 문서 — 각 파일 머리말이 자기 설명
 │   ├── templates/                    #   앱 저장소 설정 정본
 │   └── scripts/                      #   스킬이 부르는 스크립트

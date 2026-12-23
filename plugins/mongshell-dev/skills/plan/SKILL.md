@@ -264,7 +264,7 @@ wait
 
 **가변 라운드 처리**:
 
-- 잔여 P0·P1 (3회 소진 후) → 묻지 않고 Round N+1 추가. 단, developer REPORT 비고에 "같은 증상 3회 실패 — 구조 의심"(`systematic-debugging`)이 있으면 Round N+1 대신 stop + 보고. 동일한 자동 검토 루프 반복. Round N+1 도 3회 소진하면 stop + 보고(아키텍처 의심 신호).
+- 잔여 P0·P1 (3회 소진 후) → 묻지 않고 Round N+1 추가. 단, developer REPORT 비고에 "같은 증상 3회 실패 — 구조 의심" 이 있으면 Round N+1 대신 stop + 보고. 동일한 자동 검토 루프 반복. Round N+1 도 3회 소진하면 stop + 보고(아키텍처 의심 신호).
 - P1 → 같은 루프에서 P0 와 함께 처리 (3회 상한 공유). P2 → qa "P2 라운드 종결 규칙" 준용.
 - 남은 라운드가 있으면 Step 4 로 복귀.
 
@@ -280,8 +280,7 @@ wait
 
 다음 단계:
 1. PR 생성: `/pr` 호출
-2. 코드 리뷰 코멘트 처리: `/review-comments`
-3. 릴리스: `/release vX.Y.Z`
+2. 릴리스: `/release vX.Y.Z`
 ```
 
 ---
@@ -300,7 +299,7 @@ wait
 - **새 GitHub Issue 생성 X** — `/create-issue` 권위. Pre-existing 은 `/create-issue` 를 묻지 않고 호출해 등록한다 (P2 처리는 qa "P2 라운드 종결 규칙" 준용).
 - **설계 결정 X** — architect 에이전트에 위임. `/plan` 은 architect 호출을 "권고"만 한다.
 - **코드 직접 편집 X** — `developer` 서브에이전트 위임만. 메인 세션 = 오케스트레이터 원칙 (CLAUDE.md).
-- **PR 생성 / 코멘트 처리 X** — `/pr` / `/review-comments` 권위.
+- **PR 생성 X** — `/pr` 권위.
 - **릴리스 X** — `/release` 권위.
 - **저장소에 출력물을 남기지 않는다** — 계획서와 진행 상태는 저장소 밖 상태 파일(Step 3)에만 적는다. `docs/` 편집 / GitHub Issue 코멘트 게시는 기본 X (사용자가 명시 요청하면 GitHub Issue 코멘트 게시 가능).
 

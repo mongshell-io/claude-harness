@@ -3,10 +3,10 @@ name: qa
 description: >-
   작업 마무리 직전 검증 단일 진입점 — 변경 도메인을 매칭해 toolchain 검증(bash)과
   reviewer(Agent)들을 병렬 실행하고 공통 분류 등급으로 리포트.
-  기본 실행 외 opt-in: --branch(풀 검증) / --build / --security / --gemini / --deepseek.
+  기본 실행 외 opt-in: --branch(풀 검증) / --build / --security.
   실행 매트릭스의 단일 권위는 본문 Step 1 조건표.
   트리거 — "qa", "검증", "코드 리뷰".
-argument-hint: "[--branch] [--build] [--security] [--gemini] [--deepseek] [--skip-code-review]"
+argument-hint: "[--branch] [--build] [--security] [--skip-code-review]"
 ---
 
 # /qa
@@ -31,7 +31,7 @@ argument-hint: "[--branch] [--build] [--security] [--gemini] [--deepseek] [--ski
 | RANGE | 해당 라운드의 좁은 diff | 누적 변경 (기본 / `--branch`) |
 | 검증 수행 | 검증 명령(bash) + 라우팅 매칭 reviewer (`security-reviewer` 제외) | Step 1 조건표 (RANGE·opt-in 반영) |
 | browser 검증 | **미포함** (라운드 루프 전용 아님 — 사이클 게이트 전용) | `--branch` + UI 변경 시만 (Preview MCP 기반, opt-in 없음) |
-| 고유 가치 | cross-issue 패턴 / 결합 직후 결함 | 라운드 간 결합 결함 + 외부 LLM 시각 (--gemini/--deepseek 시) + 문서·하네스 정합성 + 실 브라우저 smoke |
+| 고유 가치 | cross-issue 패턴 / 결합 직후 결함 | 라운드 간 결합 결함 + 문서·하네스 정합성 + 실 브라우저 smoke |
 
 `security-reviewer` = `/qa` 단독 호출 대상 (`/plan` 루프 안 자동 호출 X).
 
@@ -53,7 +53,6 @@ argument-hint: "[--branch] [--build] [--security] [--gemini] [--deepseek] [--ski
 - `--skip-code-review` — `code-reviewer` 호출 제외. `/plan` 사이클 종료 직후 호출 시 라운드 안 자동 리뷰와의 중복 회피용 (Step 1 호출 조건 표 참조). 예: `/qa --branch --skip-code-review`. doc-reviewer / harness-reviewer 는 그대로 실행.
 - `--build` — 단발 기본에서 build 검증 추가. `--branch` 시에는 기본 포함이라 불필요.
 - `--security` — 단발 기본에서 `security-reviewer` 추가. `--branch` 시에는 기본 포함이라 불필요.
-- `--gemini` / `--deepseek` — 외부 LLM 리뷰 추가. 서로 독립이고 `--branch` 에 자동 포함되지 않는다. **지정됐을 때만** `${CLAUDE_PLUGIN_ROOT}/references/external-llm-review.md` 를 읽고 그 절차(사전 점검 · 실행 · 결과 분류)를 따른다.
 
 > ⚠️ untracked 파일은 검증 대상 아님 (git diff 가 보지 못함). 신규 파일은 commit 후 호출.
 
@@ -108,7 +107,6 @@ git diff $RANGE --name-only | grep -E '<ui-path-pattern>' > "$QA_TMP/ui-changed.
 | **harness-core 마커 정합** | **루트 `CLAUDE.md` 에 마커 존재 시 항상** (변경 여부 무관) | **동일** | — | <!-- 정본이 바뀌면 내 diff 와 무관하게 낡는다 -->
 | code-reviewer | 코드 파일 변경 있음 + `--skip-code-review` 미지정 | 코드 파일 변경 있음 + `--skip-code-review` 미지정 | — |
 | security-reviewer | **제외** | 코드 파일 변경 있음 | `--security` 지정 시 |
-| 외부 LLM (gemini · deepseek) | **제외** | **제외** | `--gemini` / `--deepseek` 지정 시 |
 | **browser** | **제외** | **UI 변경 있을 때만** | 없음 (`--branch` 전용) |
 | doc-reviewer | `$QA_TMP/doc-domain.txt` 비어있지 않음 | 동일 | — |
 | harness-reviewer | `$QA_TMP/harness-domain.txt` 비어있지 않음 | 동일 | — |
@@ -120,8 +118,6 @@ git diff $RANGE --name-only | grep -E '<ui-path-pattern>' > "$QA_TMP/ui-changed.
 ### Step 2: 조건부 사전 확인
 
 Step 1 매칭 결과를 기준으로, 다음 순서로 진행한다.
-
-**외부 LLM 사전 점검 (`--gemini` / `--deepseek` 지정 시에만):** `${CLAUDE_PLUGIN_ROOT}/references/external-llm-review.md` 의 "사전 점검" 을 따른다.
 
 **node_modules 점검:**
 
@@ -142,7 +138,7 @@ QA_TMP="/tmp/qa-$(basename "$(git rev-parse --show-toplevel)")"
 
 메인 세션이 절차를 오케스트레이션한다 (진입점 디스패처). 코드/문서 편집은 본 스킬 범위 외 — 자세한 제약은 `## 제약` 섹션 참조.
 
-**Step 3a: bash 명령 동시 (typecheck + test + lint + 조건부 정적 검사 전수 + 조건부 schema 정합성 + 조건부 harness-core 마커 정합 + 조건부 build + 외부 LLM(지정 시))**
+**Step 3a: bash 명령 동시 (typecheck + test + lint + 조건부 정적 검사 전수 + 조건부 schema 정합성 + 조건부 harness-core 마커 정합 + 조건부 build)**
 
 Step 0 의 표에서 결정한 `RANGE` 값과 Step 1 의 확정 검증 목록을 사용한다. 실행 예정인 것만 백그라운드로 실행한다. Split 결과 파일(`$QA_TMP/md-changed.txt` 등)은 Step 1 에서 이미 생성되어 있다.
 
@@ -171,7 +167,6 @@ QA_TMP="/tmp/qa-$(basename "$(git rev-parse --show-toplevel)")"
 # [ "$SSOT" = "$MINE" ] || echo "STALE: 루트 CLAUDE.md = ${MINE:-없음} / 정본 = $SSOT" > "$QA_TMP/harness-core.txt" &
 # build: --branch 또는 --build opt-in 시에만 실행
 # <build-cmd> > "$QA_TMP/build.txt" 2>&1 &
-# 외부 LLM: --gemini / --deepseek 지정 시에만 — references/external-llm-review.md 의 실행 블록을 이 자리에서 함께 띄운다
 wait
 ```
 
@@ -213,8 +208,6 @@ Step 1 의 UI 변경 판정에서 UI 변경이 확인됐고 `--branch` 인 경�
 
 ### Step 4: 결과 종합 (통일 분류)
 
-> 외부 LLM 결과의 입력 파일 · 응답 실패 판정은 `${CLAUDE_PLUGIN_ROOT}/references/external-llm-review.md` "결과 분류" 를 따른다.
-
 | 출처 | P0 | P1 | P2 |
 |------|----------|------------|--------------|
 | typecheck | 실패 시 항상 | — | — |
@@ -226,7 +219,6 @@ Step 1 의 UI 변경 판정에서 UI 변경이 확인됐고 `--branch` 인 경�
 | harness-core 마커 정합 | — | `$QA_TMP/harness-core.txt` 가 비어있지 않음 (정본 블록 재복사 필요 — 자리표시 · 사람이 머지 · High 경로 나열은 프로젝트 값 유지) | — |
 | code-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
 | security-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
-| 외부 LLM | critical (→ P0, 외부 LLM 의견 표시) | suggestion (→ P1) | nice (→ P2) |
 | browser | console error 또는 보호 라우트 미렌더 → P0 | 비핵심 network failed → P1 | screenshot 시각 이상(주관) → P2 |
 | doc-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
 | harness-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
@@ -258,7 +250,7 @@ toolchain 검증(typecheck/test/lint/정적 검사 전수/build/schema) 실패�
 - [ ] [harness-reviewer] `plugins/<플러그인>/skills/qa/SKILL.md:78` — [skill-rnr-overlap] /pr 와 /release 가 같은 작업 양쪽에서 정의
 - [ ] [security-reviewer] `<API 라우트 파일>:45` — [A05: 인젝션] 사용자 입력이 SQL 쿼리에 직접 삽입됨 (parameterized query 필요)
 <!-- finding 그룹화 정책: 같은 파일:line + 같은 위반 유형이면 출처 병기. 예:
-- [ ] [security-reviewer][gemini] `src/foo/bar.ts:23` — [A01: 접근 제어 누락] 인증 게이트 없는 관리자 엔드포인트 (외부 LLM 의견 포함)
+- [ ] [code-reviewer][security-reviewer] `src/foo/bar.ts:23` — [A01: 접근 제어 누락] 인증 게이트 없는 관리자 엔드포인트
 -->
 
 ### P1 (권장)
@@ -285,7 +277,6 @@ toolchain 검증(typecheck/test/lint/정적 검사 전수/build/schema) 실패�
 - `code-reviewer`: ✅ 완료 / ⏭️ `--skip-code-review` 사용자 명시 스킵
 - REVIEW.md 트리거: R2 · R5 / 없음 / 해당 없음 (파일 없음) / 해당 없음 (origin/main ref 없음) / ⏭️ code-reviewer 미호출 — 스킵 (code-reviewer 결과 그대로, fetch 실패 문구가 있으면 덧붙임 — `references/review-checklist.md`)
 - `security-reviewer`: ✅ 완료 / ⏭️ 단발 기본 — 스킵 / ⏭️ 코드 변경 없음 — 스킵
-- 외부 LLM: 지정했을 때만 도구별 한 줄 (표기는 `references/external-llm-review.md` "결과 분류")
 - `doc-reviewer`: ✅ 완료 / ⏭️ doc 도메인 변경 없음 — 스킵
 - `harness-reviewer`: ✅ 완료 / ⏭️ 하네스 도메인 변경 없음 — 스킵
 ```
@@ -345,7 +336,6 @@ git rev-parse HEAD > "/tmp/qa-$(basename "$(git rev-parse --show-toplevel)").las
 ### Step 6: 후속 (사용자 선택)
 
 - "고쳐줘" — P0 부터 `developer` 서브에이전트에 위임한다.
-- "외부 LLM 의견 무시" — 사용자 확인 후 Gemini/DeepSeek findings 를 제외하고 종료한다.
 - "릴리스" — `/release vX.Y.Z` 별도 호출을 안내한다. `/qa --branch` 통과가 /pr 의 marker 게이트 입력이 된다. **PR 생성 전** `/qa --branch` 실행이 권장되는 위치 — /pr Step 0 marker 게이트에서 확인됨.
 
 ## P2 라운드 종결 규칙

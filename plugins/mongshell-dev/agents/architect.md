@@ -124,10 +124,6 @@ schema 적용 절차는 DB 영역 CLAUDE.md(마이그레이션 정책 섹션)가
 1. ...
 ```
 
-## 후속: 외부 LLM 추론검증 (메인 세션 opt-in)
-
-architect 권고문 산출 후, 메인 세션이 opt-in 으로 DeepSeek 추론모드 교차검증을 제안할 수 있다. 실행 주체는 메인 세션이고 기본은 건너뛴다 (외부 LLM 은 opt-in 이 원칙) — 이 노트는 권고문의 다운스트림을 알리는 컨텍스트다. 절차는 `${CLAUDE_PLUGIN_ROOT}/references/external-llm-review.md` "architect 권고문 교차검증".
-
 ## 제약
 
 **반드시:**

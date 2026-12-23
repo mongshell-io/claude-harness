@@ -75,9 +75,7 @@ fi
 
 **4. 풀 검증 항목 승계 원칙**
 
-security-reviewer / build 등 `--branch` 전용 항목과 외부 LLM 리뷰(`--gemini`/`--deepseek` opt-in 시)는 재검증 라운드에서 기본 재실행하지 않는다. 실질 delta(새 로직·새 파일·의미 변경)가 있을 때만 재실행한다.
-
-외부 LLM 을 다시 돌릴 때의 기각 목록 전달은 [external-llm-review.md](external-llm-review.md) "결과 분류" 를 따른다.
+security-reviewer / build 등 `--branch` 전용 항목은 재검증 라운드에서 기본 재실행하지 않는다. 실질 delta(새 로직·새 파일·의미 변경)가 있을 때만 재실행한다.
 
 ## marker 합성 판정
 
