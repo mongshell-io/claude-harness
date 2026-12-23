@@ -4,6 +4,7 @@ description: >-
   origin/main 스냅샷에 tag + GitHub Release + milestone close 를 일괄 실행.
   main 에 코드를 push 하지 않는다. PR squash merge 가 origin/main 을 갱신하는 유일한 경로.
   트리거 — "릴리스", "release", "vX.Y.Z 릴리스".
+argument-hint: "[vX.Y.Z]"
 ---
 
 # /release

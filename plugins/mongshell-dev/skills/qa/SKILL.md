@@ -6,11 +6,14 @@ description: >-
   기본 실행 외 opt-in: --branch(풀 검증) / --build / --security / --gemini / --deepseek.
   실행 매트릭스의 단일 권위는 본문 Step 1 조건표.
   트리거 — "qa", "검증", "코드 리뷰".
+argument-hint: "[--branch] [--build] [--security] [--gemini] [--deepseek] [--skip-code-review]"
 ---
 
 # /qa
 
 작업 마무리 직전 검증 단일 진입점. 변경 도메인을 매칭해 toolchain 검증(bash)과 reviewer(Agent)들을 병렬 실행하고, 결과를 공통 분류 등급(`${CLAUDE_PLUGIN_ROOT}/README.md` § "공통 분류 등급" — 아래에서 「하네스 README」 는 이 파일)으로 통일 분류해 리포트한다. **어떤 검증이 언제 도는지의 단일 권위 = Step 1 조건표** (옵션 정의는 Step 0 — 다른 곳에 매트릭스를 복제하지 않는다). .md 파일의 frontmatter 깨짐은 로딩 시점에 자연 검출된다.
+
+> **컨텍스트가 압축된 뒤 이어 갈 때** — 압축 뒤에는 이 본문의 앞부분만 컨텍스트에 다시 붙는다. 절차 중간에 압축을 거쳤으면 `${CLAUDE_PLUGIN_ROOT}/skills/qa/SKILL.md` 를 다시 읽고 이어 간다(Step 4 이후의 분류표 · 리포트 형식 · marker 블록이 뒤쪽에 있다).
 
 ## 언제 호출하는가
 
@@ -172,54 +175,19 @@ QA_TMP="/tmp/qa-$(basename "$(git rev-parse --show-toplevel)")"
 wait
 ```
 
-**Step 3b: Agent 호출 (Step 3a bash 와 병렬 실행 — 진짜 병렬)**
+**Step 3b: Agent 호출 (Step 3a bash 와 같은 응답에서 — 진짜 병렬)**
 
-```
-# 실행 순서 의사코드
-# Step 3a: bash 명령 백그라운드 실행 (&)
-# Step 3b: Agent 호출 — Step 3a 와 같은 응답에서 동시 호출 (진짜 병렬)
-# Step 3c: browser 검증 — 메인 세션이 순차 진행 (preview_* 도구 호출)
-# wait  ← Step 3a/3b 완료 대기 후 Step 4 종합
-```
+Step 1 확정 검증 목록에 든 reviewer 를 Step 3a 의 bash 와 **같은 응답에서** Agent 도구로 함께 호출한다 (`subagent_type` = reviewer 이름). reviewer 는 bash 완료를 기다리지 않는다.
 
-Step 1 의 split 결과와 Step 1 확정 검증 목록으로 도메인별 호출 결정:
-- `$QA_TMP/doc-domain.txt` 비어있지 않으면 → doc-reviewer 호출.
-- `$QA_TMP/harness-domain.txt` 비어있지 않으면 → harness-reviewer 호출.
-- 코드 파일이 변경됐으면 + `--skip-code-review` 미지정 → code-reviewer 호출.
-- 코드 파일이 변경됐으면 + (`--branch` 또는 `--security` opt-in) → security-reviewer 호출.
-- 매칭된 reviewer 들은 **Step 3a bash 와 같은 응답 내에서 동시 호출** — reviewer 는 bash 완료를 기다리지 않고 즉시 실행되어 진짜 병렬이 된다. bash 검증 결과는 Step 4 종합 단계에서만 합산한다.
+| reviewer | 프롬프트에 넣는 것 |
+|---|---|
+| `code-reviewer` · `security-reviewer` | 변경 범위 `$RANGE` |
+| `doc-reviewer` | 변경 범위 `$RANGE` + `$QA_TMP/doc-domain.txt` 의 파일 목록 그대로 |
+| `harness-reviewer` | 변경 범위 `$RANGE` + `$QA_TMP/harness-domain.txt` 의 파일 목록 그대로 |
 
-**code-reviewer Agent 호출:**
-
-Agent 도구로 `subagent_type=code-reviewer` 를 호출한다. 프롬프트에 다음을 포함:
-- 변경 범위 명시: `"git diff $RANGE 결과를 리뷰. 변경 범위: $RANGE"` 형태
-- 호출 출처: "`/qa` 스킬에서 호출됨"
-
-reviewer 는 bash 검증 결과와 무관하게 코드 리뷰만 수행한다. bash 결과(typecheck/test/lint/정적 검사 전수/build)는 Step 4 결과 종합에서 합산한다. 도메인 컨텍스트(영역별 CLAUDE.md / Architecture Decisions 등)는 code-reviewer 가 자동 로드한다. 출력의 공통 분류 등급 레이블을 그대로 활용한다.
-
-**security-reviewer Agent 호출 (코드 파일 변경 시):**
-
-Agent 도구로 `subagent_type=security-reviewer` 를 호출한다. 프롬프트에 다음을 포함:
-- 변경 범위 명시: `"git diff $RANGE 결과를 보안 리뷰. 변경 범위: $RANGE"` 형태
-- 호출 출처: "`/qa` 스킬에서 호출됨"
-
-reviewer 는 bash 검증 결과와 무관하게 보안 리뷰만 수행한다. bash 결과는 Step 4 종합에서 합산한다. OWASP 점검 컨텍스트(`docs/architecture.md` Auth 섹션 등)는 security-reviewer 가 조건부 read 한다. 출력의 공통 분류 등급 레이블을 그대로 활용한다. code-reviewer 와 병렬 호출한다.
-
-**doc-reviewer Agent 호출 (doc-reviewer 도메인 — 하네스 루트 밖 `.md` — 매칭 시):**
-
-Agent 도구로 `subagent_type=doc-reviewer` 를 호출한다. 프롬프트에 다음을 포함:
-- `"변경 범위: $RANGE. 호출 출처: /qa 스킬에서 doc-reviewer 도메인 매칭 시 자동 호출."`
-- 변경 .md 파일 목록: `$QA_TMP/doc-domain.txt` 내용을 그대로 포함 (하네스 루트 밖 .md 만)
-
-도메인 컨텍스트는 doc-reviewer 가 자체 구성한다 (적재 방식은 doc-reviewer 권위). 출력의 공통 분류 등급 레이블을 그대로 활용한다.
-
-**harness-reviewer Agent 호출 (harness-reviewer 도메인 — 하네스 루트 아래 `.md` — 매칭 시):**
-
-Agent 도구로 `subagent_type=harness-reviewer` 를 호출한다. 프롬프트에 다음을 포함:
-- `"변경 범위: $RANGE. 호출 출처: /qa 스킬에서 harness-reviewer 도메인 매칭 시 자동 호출."`
-- 변경 .md 파일 목록: `$QA_TMP/harness-domain.txt` 내용을 그대로 포함 (하네스 루트 아래 .md 만)
-
-하네스 컨텍스트는 harness-reviewer 가 자체 구성한다 (적재 방식은 harness-reviewer 권위). 출력의 공통 분류 등급 레이블을 그대로 활용한다.
+- 모든 프롬프트에 호출 출처("`/qa` 스킬에서 호출됨")를 적는다.
+- reviewer 는 bash 검증 결과와 무관하게 리뷰만 한다 — bash 결과(typecheck/test/lint/정적 검사 전수/build)는 Step 4 에서 합산한다. 도메인 컨텍스트(영역별 `CLAUDE.md` · Decision · 권위 문서 풀)는 각 reviewer 가 스스로 싣고, 출력의 공통 분류 등급 레이블을 그대로 쓴다.
+- reviewer 는 백그라운드로 떠서 호출이 곧바로 돌아온다. **호출한 reviewer 의 완료 알림이 전부 온 뒤에** Step 4 로 간다 — 알림 전에 결과를 추정해 적지 않는다. 기다리는 동안 메인 세션은 Step 3c 를 진행한다.
 
 **Step 3c: browser 검증 (`--branch` + UI 변경 조건일 때만)**
 
@@ -288,7 +256,7 @@ toolchain 검증(typecheck/test/lint/정적 검사 전수/build/schema) 실패�
 - [ ] [code-reviewer] `src/foo/baz.ts:34` — 표준 에러 클래스 미사용
 - [ ] [doc-reviewer] `docs/PHILOSOPHY.md:42` — [cross-authority-overlap] `docs/architecture.md` 의 role 에 더 적합한 단락
 - [ ] [harness-reviewer] `plugins/<플러그인>/skills/qa/SKILL.md:78` — [skill-rnr-overlap] /pr 와 /release 가 같은 작업 양쪽에서 정의
-- [ ] [security-reviewer] `<API 라우트 파일>:45` — [A03: 인젝션] 사용자 입력이 SQL 쿼리에 직접 삽입됨 (parameterized query 필요)
+- [ ] [security-reviewer] `<API 라우트 파일>:45` — [A05: 인젝션] 사용자 입력이 SQL 쿼리에 직접 삽입됨 (parameterized query 필요)
 <!-- finding 그룹화 정책: 같은 파일:line + 같은 위반 유형이면 출처 병기. 예:
 - [ ] [security-reviewer][gemini] `src/foo/bar.ts:23` — [A01: 접근 제어 누락] 인증 게이트 없는 관리자 엔드포인트 (외부 LLM 의견 포함)
 -->
@@ -392,91 +360,7 @@ P2 의 기본 처리는 조건부 유예 원칙에 따른다:
 
 ## 재검증 (findings 수정 후 재호출)
 
-이 섹션은 **동일 브랜치·동일 사이클 흐름**에서 직전 /qa 라운드의 findings 를 수정한 직후 재호출하는 경우에만 적용된다.
-
-### 트리거 판정
-
-다음이 모두 충족될 때 "재검증 모드" 로 진입한다:
-1. 직전 /qa 라운드가 이번 세션에서 실행됐다 (결과가 메모리에 있음). 세션 재시작 등으로 직전 라운드 findings 를 신뢰 가능하게 확보할 수 없으면 항상 일반 /qa 다.
-2. 직전 라운드 이후의 변경이 그 findings 의 수정뿐이다 (신규 기능 추가 없음).
-3. 아래 명령이 폴백 문구를 내지 않는다.
-
-```bash
-# 직전 /qa 라운드 이후 바뀐 파일(커밋한 것 + 아직 커밋하지 않은 것)을 뽑는다.
-# 직전 SHA 파일이 없거나 · 그 SHA 가 지금 브랜치의 조상이 아니거나(rebase · 브랜치 전환) · 바뀐 파일이 없으면
-# 빈 목록으로 조용히 통과하지 않고 폴백 문구를 낸다.
-QA_TMP="/tmp/qa-$(basename "$(git rev-parse --show-toplevel)")"
-LAST_QA_SHA=$(cat "$QA_TMP.last-sha" 2>/dev/null)
-if [ -n "$LAST_QA_SHA" ] && git merge-base --is-ancestor "$LAST_QA_SHA" HEAD 2>/dev/null; then
-  rm -rf "$QA_TMP" && mkdir -p "$QA_TMP"   # 직전 라운드 산출물을 지운다 — 재검증에서는 Step 1 의 init 을 다시 돌리지 않는다
-  git diff "$LAST_QA_SHA" --name-only --diff-filter=d > "$QA_TMP/reverify-changed.txt"
-  [ -s "$QA_TMP/reverify-changed.txt" ] || echo "직전 라운드 이후 바뀐 파일 없음 — 일반 /qa 로 폴백"
-else
-  echo "직전 QA SHA 없음 또는 조상 아님 — 일반 /qa 로 폴백"
-fi
-```
-
-조건을 충족하지 않으면 일반 /qa 절차(Step 0~6)를 그대로 실행한다.
-
-### 생략 조건 (reviewer 재호출 자체를 생략)
-
-수정이 **표현·한 줄 수준의 기계적 텍스트 변경**(변수명 오타 수정, 주석 문구 교정, 공백 정리 등 검증 대상 의미 변화 없음)이면:
-- reviewer 재호출을 생략한다.
-- developer 완료 보고 + 오케스트레이터 spot-check(해당 라인 직접 확인)로 갈음한다.
-- toolchain(typecheck/test/lint) 은 코드 변경이면 정상 실행한다. 정적 검사 전수는 코드 · 문서 무관하게 정상 실행한다.
-
-### 범위 축소 절차
-
-생략 조건에 해당하지 않으면 다음을 실행한다.
-
-**1. 수정 diff 도메인 산출**
-
-「트리거 판정」 의 명령이 만든 `$QA_TMP/reverify-changed.txt` 가 입력이다.
-
-**2. 도메인 매칭**
-
-수정 diff 파일 목록(`reverify-changed.txt` — `git diff $RANGE` 가 아니다)을 Step 1 과 동일한 split(하네스 루트 유도 포함. 그 블록의 init `rm -rf` 는 다시 돌리지 않는다)으로 재분류해 하네스 README "Reviewer 라우팅" 표로 매칭한다 — 닿은 도메인의 reviewer 만 재실행하고, 닿지 않은 도메인의 직전 라운드 결과는 그대로 승계한다. `security-reviewer` 는 실질 delta(새 로직·새 파일·의미 변경) + (`--branch`/`--security`) 조건 충족 시에만 재실행.
-
-**3. reviewer 프롬프트 제한**
-
-재검증 reviewer 호출 시 프롬프트에 다음을 명시한다:
-
-```
-재검증 호출입니다. 전체 재검증 금지.
-확인 사항:
-1. 직전 findings 의 반영 정확성 확인 — 아래 목록의 각 항목이 수정됐는지 확인.
-2. 신규 위반만 보고 — 직전 findings 에 없던 새로운 문제만 보고.
-
-직전 findings:
-<직전_라운드_findings_목록>
-
-출력:
-- 새 finding 은 파일:line 과 근거를 함께 적는다 — 고치는 쪽이 이유를 다시 찾지 않아도 되게.
-- 수정이 확인된 항목은 항목당 한 줄로만 적는다.
-- 끝에 요약 카운트(P0/P1/P2/Pre-existing 건수).
-```
-
-**4. 풀 검증 항목 승계 원칙**
-
-security-reviewer / build 등 `--branch` 전용 항목과 외부 LLM 리뷰(`--gemini`/`--deepseek` opt-in 시)는 재검증 라운드에서 기본 재실행하지 않는다. 실질 delta(새 로직·새 파일·의미 변경)가 있을 때만 재실행한다.
-
-외부 LLM 을 다시 돌릴 때의 기각 목록 전달은 `${CLAUDE_PLUGIN_ROOT}/references/external-llm-review.md` "결과 분류" 를 따른다.
-
-### marker 합성 판정
-
-재검증 모드의 marker 기록 조건: "풀 라운드 1회 + 후속 재검증(들)" 의 합성 결과로 P0==0 이면 최종 HEAD 에 기록한다. 리포트 헤더에 "합성 판정 (풀 라운드 + 재검증 N회)" 임을 명시한다.
-
-marker 내용은 Step 5 와 동일한 형식이다 — 개수는 승계 도메인 + 재실행 도메인의 합성값, 위험 경로 · 사람이 머지 줄은 같은 스크립트(`risk-paths.sh`) 패턴으로 `RANGE=main...HEAD` 에서 다시 계산한다 (수정 diff 범위 `LAST_QA_SHA..HEAD` 가 아니다 — PR 전체의 위험이므로).
-
-### 재검증 리포트 헤더
-
-```markdown
-## QA 재검증 리포트 — YYYY-MM-DD
-**모드**: 재검증 (직전 풀 라운드 SHA: <sha>)
-**판정**: 합성 (풀 라운드 + 재검증 N회)
-**승계 도메인**: <직전 결과 그대로 승계된 도메인 목록>
-**재실행 도메인**: <이번에 재실행된 reviewer 목록>
-```
+같은 브랜치에서 직전 `/qa` 라운드의 findings 를 고친 직후 다시 호출된 경우에만 해당한다. 그때는 Step 0 으로 가기 전에 `${CLAUDE_PLUGIN_ROOT}/references/qa-reverify.md` 를 읽고 그 문서의 「트리거 판정」 부터 따른다 — 닿은 도메인의 reviewer 만 다시 돌리고 나머지는 직전 결과를 승계한다. 직전 라운드가 이번 세션에 없으면 읽지 않고 일반 `/qa` 로 간다.
 
 ## 예외 처리
 

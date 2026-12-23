@@ -6,6 +6,7 @@ description: >-
   조사 정책: docs/issue-conventions.md 존재 시 그 문서를 따르고,
   부재 시 Explore agent 코드베이스 조사가 기본.
   트리거 — "이슈 만들어/등록해줘", "backlog 등록", "create-issue".
+argument-hint: "[등록할 일]"
 ---
 
 # /create-issue

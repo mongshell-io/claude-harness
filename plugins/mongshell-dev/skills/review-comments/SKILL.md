@@ -5,6 +5,7 @@ description: >-
   코멘트 fetch → 코드베이스 대조 검증(반영 / 반박 / 보류) → 통일 분류 (공통 분류 등급)
   → developer 위임 → commit + push → 반박은 인라인 스레드 답글.
   트리거 — "/review-comments", "리뷰 코멘트 처리".
+argument-hint: "[PR 번호]"
 ---
 
 # /review-comments
@@ -15,7 +16,7 @@ PR 리뷰 코멘트 처리의 단일 진입점. 코멘트 fetch → 검증 → �
 
 > 검증 단계는 [obra/superpowers](https://github.com/obra/superpowers) 의 `receiving-code-review` 를 이 스킬에 녹인 것이다 (MIT — `${CLAUDE_PLUGIN_ROOT}/LICENSE.superpowers`).
 
-> 빌트인 `/review` (PR 리뷰 작성) 와 구별 — 이 스킬은 **기존 리뷰 코멘트를 처리(수정 반영)** 하는 용도.
+> 빌트인 `/code-review`(별칭 `/review` — 변경을 읽고 지적을 만든다) 와 구별 — 이 스킬은 **이미 달린 리뷰 코멘트를 처리(수정 반영)** 하는 용도.
 
 ## 언제 호출하는가
 
@@ -50,11 +51,20 @@ gh pr list --head $(git branch --show-current) --json number,url --jq '.[0]'
 
 ```bash
 gh pr view <N> --json comments --jq '.comments'
-gh api repos/{owner}/{repo}/pulls/<N>/comments
-gh api repos/{owner}/{repo}/pulls/<N>/reviews --jq '[.[] | select(.body != null and .body != "")]'
+# --paginate: 인라인 코멘트 · 리뷰는 한 페이지가 30건이라, 없으면 그 뒤가 조용히 빠진다
+gh api --paginate repos/{owner}/{repo}/pulls/<N>/comments
+gh api --paginate repos/{owner}/{repo}/pulls/<N>/reviews --jq '[.[] | select(.body != null and .body != "")]'
+# 이미 해결(resolve)된 스레드에 속한 인라인 코멘트 id — 위 인라인 코멘트의 id 와 같은 값이다
+gh api graphql --paginate -F owner='{owner}' -F repo='{repo}' -F pr=<N> -f query='
+query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $repo) { pullRequest(number: $pr) {
+    reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
+      nodes { isResolved comments(first: 100) { nodes { databaseId } } } } } } }' \
+  --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved) | .comments.nodes[].databaseId'
 ```
 
-- 본인 작성 코멘트도 포함한다 — self-review history 기록용. 분류 대상에 포함. 본인 코멘트도 0개면 "처리할 코멘트가 없습니다" 한 줄 알리고 종료.
+- 해결된 스레드의 인라인 코멘트는 처리 대상에서 뺀다 — 끝난 논의를 다시 분류하지 않는다. 리포트에는 건수만 적는다.
+- 본인 작성 코멘트도 포함한다 — self-review history 기록용. 분류 대상에 포함. 해결된 스레드를 빼고 남은 코멘트가 0개면 "처리할 코멘트가 없습니다" 한 줄 알리고 종료.
 - 외부 리뷰어 코멘트 없이 본인 코멘트만 있는 경우도 동일하게 처리한다.
 
 ### Step 3: 검증 → 분류 (확인 없이 진행)
@@ -128,6 +138,7 @@ EOF
   - P2: K건 (리포트 only)
   - 반박: J건 — <코멘트 요약 → 근거> (인라인이면 스레드 답글 완료)
   - 보류 (사용자 판단 필요): H건 — <코멘트 요약 → 보류 이유>
+  - 해결된 스레드: G건 (처리 대상 제외)
 - commit: <SHA> "<message>"
 - 검증 (developer 결과):
   - 타입 체크: ✅/❌
@@ -147,7 +158,7 @@ EOF
 | unpushed commits | 묻지 않고 그 커밋까지 같이 push (리포트에 명시) |
 | `origin/$B` 부재 | stop + 안내 (PR 브랜치 전제 깨짐) |
 | PR 자동 감지 실패 + 인자 없음 | `gh pr list --state open` 결과 + 사용자에게 번호 묻기 |
-| PR 코멘트 0개 | "처리할 코멘트 없음" 알리고 종료 |
+| 처리할 코멘트 0개 (해결된 스레드 제외 후) | "처리할 코멘트 없음" 알리고 종료 |
 | 분류 판단 모호 | 높은 쪽 등급으로 분류하고 진행 |
 | 코멘트 뜻 불명확 · 확인 수단 없음 · 이전 사용자 결정과 충돌 | 보류 판정 (얽힌 항목 포함) — 리포트에 올리고 나머지 진행 |
 | 코멘트가 기술적으로 틀림 | 반박 판정 — 위임 제외, 인라인이면 스레드 답글 |

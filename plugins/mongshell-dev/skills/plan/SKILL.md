@@ -4,6 +4,7 @@ description: >-
   milestone 단위 multi-issue 사이클의 오케스트레이션 진입점.
   의존성 그래프 + 라운드 계획을 인메모리로 산출하고 계획 confirm 1회 후 developer → 변경 도메인의 reviewer(들) 자동 검토 루프 (P0 · P1 0건까지, 최대 3회 iteration) 로 진행.
   트리거 — "/plan", "사이클 계획", "next version".
+argument-hint: "[milestone]"
 ---
 
 # /plan
