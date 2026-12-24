@@ -69,6 +69,11 @@ weekly-review ───┼─ stock-analyst ───┼──▶ claim-verifier
 - 직접: `/mongshell-seller:weekly-review` — 올리지 않고 보기만 하려면 `/mongshell-seller:weekly-review dry-run`.
 - 매주: Claude 앱의 예약 작업에 위 명령을 프롬프트로 넣는다. 예약 작업은 이 PC 에서 돌므로 PC 가 깨어 있고 앱이 열려 있어야 한다.
 
-채널에는 할 일마다 요약 · 지표 막대 · 주의 한 줄만 카드로 올라가고, 할 일 전문 · 근거 · 단서는 그 글의 스레드에 붙는다. 막대는 값 ÷ 기준이다 — 🔴 절반 미만 · 🟠 기준 미만 · 🟢 기준 이상.
+채널에는 **한눈에 보기** 이미지 한 장(할 일마다 요약 · 대상 · 첫 지표)이 올라가고, 그 글의 스레드에 할 일마다 **지표 카드** 이미지와 할 일 전문 · 근거 · 단서가 붙는다. 막대의 세로선이 기준(리드타임 · 손익분기 등)이고, 색은 값 ÷ 기준이다 — 빨강 절반 미만 · 주황 기준 미만 · 초록 기준 이상(작을수록 좋은 지표는 반대로, 기준의 1.5배까지 주황).
+
+이미지 카드에는 둘이 필요하다 — 없으면 같은 내용이 글 카드(이모지 막대)로 올라가고, 스크립트가 사유를 stderr 에 적는다.
+
+- 이 PC 의 Chrome 계열 브라우저(Chrome · Edge · Chromium · Brave) — 카드를 그린다. 다른 경로는 `SELLER_REVIEW_BROWSER`.
+- 봇의 `files:write` 권한 — [api.slack.com/apps](https://api.slack.com/apps) › Mongshell-Claude › OAuth & Permissions › Bot Token Scopes 에 더하고 워크스페이스에 다시 설치한다(토큰은 그대로다).
 
 회의 기록은 `~/.claude/mongshell-seller/weekly-review/<날짜>.json` 에 쌓인다. 다음 회의가 직전 기록을 읽어 지난 조치의 숫자가 어떻게 변했는지 추적한다.
