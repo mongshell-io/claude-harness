@@ -2,32 +2,40 @@
 """seller-review — 주간 운영 회의의 결정적 부분(채널 설정 · Slack 게시 · 회의 기록)을 맡는다.
 
   seller-review channel NAME|ID    결과를 올릴 채널을 정해 설정 파일에 저장한다 (봇이 그 채널에 들어가 있어야 한다)
-  seller-review post               stdin 의 회의 결과(JSON)를 카드로 그려 채널에 올린다. 근거와 단서 전문은 스레드에 잇는다
-  seller-review render             post 와 같은 입력을 받아 올리지 않고, 올릴 글(Slack 블록 JSON)만 출력한다
+  seller-review post               stdin 의 회의 결과(JSON)를 이미지 카드로 그려 채널에 올린다. 근거와 단서 전문은 스레드에 잇는다.
+                                   그릴 브라우저나 봇의 files:write 권한이 없으면 글 카드(이모지 막대)로 올린다
+  seller-review render [--images DIR]   post 와 같은 입력을 받아 올리지 않고, 올릴 글(Slack 블록 JSON)만 출력한다.
+                                   --images 를 주면 이미지 카드를 DIR 에 PNG 로 저장한다
   seller-review save DATE          stdin 의 JSON 을 DATE(YYYY-MM-DD) 회의 기록으로 저장한다
   seller-review prev [--before DATE]   가장 최근 회의 기록(JSON)을 출력한다. 없으면 `none` 한 줄
 
-결과 줄: channel=<ID> · ts=<첫 글 ts> parts=<글 수> · saved=<경로> · none
+결과 줄: channel=<ID> · ts=<첫 글 ts> parts=<글 수> images=<이미지 수> · saved=<경로> · none
 
 종료 코드: 0 성공 · 3 Slack API 오류 · 4 설정(토큰 · 채널) 오류 · 64 사용법 오류
 
 설정 (환경변수로 덮어쓸 수 있다):
   SELLER_REVIEW_HOME     설정 · 기록 폴더 (기본 ~/.claude/mongshell-seller)
   SELLER_SLACK_CHANNEL   채널 ID. 없으면 설정 파일(config.json)의 slackChannel
+  SELLER_REVIEW_BROWSER  이미지 카드를 그릴 Chrome 계열 브라우저 경로. 없으면 설치된 것을 찾는다. 빈 값이면 이미지 카드를 끈다
   SELLER_SLACK_TOKEN     봇 토큰. 없으면 macOS 키체인(account=claude, service=slack-onuheim-claude-bot)
 토큰은 어떤 출력에도 싣지 않는다.
 """
 
 import argparse
+import concurrent.futures
 import datetime
+import html
 import http.client
 import json
 import math
 import os
+import pathlib
 import re
+import shutil
 import ssl
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -45,6 +53,15 @@ TEXT_LIMIT = 2900  # Slack section 블록의 글은 3000자까지
 BAR_CELLS = 8
 AREA_ICONS = {"재고": "📦", "광고": "📣", "상품": "🏷️"}
 STATE_ICONS = {"나아짐": "🟢", "그대로": "⚪", "나빠짐": "🔴"}
+STATES = {"나쁨": ("bad", "🔴", "🟥"), "주의": ("warn", "🟠", "🟧"), "좋음": ("good", "🟢", "🟩")}  # 지표의 상태
+METRIC_KEYS = {"이름", "글", "보조", "값", "기준", "기준글", "낮을수록좋음", "상태"}
+CARD_WIDTH = 480  # 이미지 카드의 너비(CSS px) — 두 배로 그려 휴대폰에서도 또렷하다
+BROWSERS = (
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+)
 
 EXIT_API, EXIT_CONFIG, EXIT_USAGE = 3, 4, 64
 
@@ -146,11 +163,11 @@ class Slack:
         self._opener = urllib.request.build_opener(
             urllib.request.HTTPSHandler(context=ssl_context()), _NoRedirect)
 
-    def call(self, method, params, post=False):
+    def call(self, method, params, post=False, form=False):
         """조회는 일시 오류를 재시도한다. 게시는 429(게시 안 됨이 보장됨)만 재시도한다 — 두 번 올라가지 않게."""
         for attempt in range(4):
             try:
-                return self._once(method, params, post)
+                return self._once(method, params, post, form)
             except urllib.error.HTTPError as e:
                 if e.code == 429:
                     try:
@@ -170,12 +187,14 @@ class Slack:
                 raise SlackError(f"{method}: {type(e).__name__}") from None
         raise SlackError(f"{method}: 재시도 한도 초과")
 
-    def _once(self, method, params, post):
+    def _once(self, method, params, post, form):
         url = f"https://slack.com/api/{method}"
         headers = {"Authorization": f"Bearer {self._token}"}
         if post:
             data = json.dumps(params).encode("utf-8")
             headers["Content-Type"] = "application/json; charset=utf-8"
+        elif form:
+            data = urllib.parse.urlencode(params).encode("utf-8")
         else:
             data = None
             url += "?" + urllib.parse.urlencode(params)
@@ -185,6 +204,19 @@ class Slack:
         if not body.get("ok"):
             raise SlackError(f"{method}: {body.get('error', 'unknown_error')}")
         return body
+
+    def put(self, url, data):
+        """files.getUploadURLExternal 이 준 주소로 파일 내용을 보낸다. 토큰은 싣지 않는다."""
+        if not url.startswith("https://files.slack.com/"):
+            raise SlackError("upload: 뜻밖의 올리기 주소")
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/octet-stream"})
+        try:
+            with self._opener.open(req, timeout=60):
+                pass
+        except urllib.error.HTTPError as e:
+            raise SlackError(f"upload: HTTP {e.code}") from None
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+            raise SlackError(f"upload: {type(e).__name__}") from None
 
 
 # ---- 명령 ----------------------------------------------------------------
@@ -243,6 +275,7 @@ def check_report(r):
     require(not unknown, f"모르는 칸이 있습니다: {', '.join(sorted(unknown))}")
     strings({k: r.get(k) for k in ("날짜", "기간", "집계", "안내", "건너뜀")}, "결과",
             ("날짜", "기간", "집계"), ("안내", "건너뜀"))
+    require(valid_date(r["날짜"]), "날짜 는 실제로 있는 날짜(YYYY-MM-DD)여야 합니다")
     for key in ("조치", "판정못한것", "지난조치"):
         require(isinstance(r.get(key) or [], list), f"{key} 는 목록이어야 합니다")
     require(r.get("조치") or r.get("안내"), "조치가 없으면 안내에 그 이유가 필요합니다")
@@ -258,6 +291,12 @@ def check_report(r):
         for m in metrics:
             require(isinstance(m, dict) and all(isinstance(m.get(k), str) and m[k].strip() for k in ("이름", "글")),
                     f"{where}.지표 마다 이름 · 글이 필요합니다")
+            require(not set(m) - METRIC_KEYS, f"{where}.지표[{m['이름']}] 에 모르는 칸이 있습니다: "
+                    + ", ".join(sorted(set(m) - METRIC_KEYS)))
+            require(m.get("보조") is None or isinstance(m["보조"], str), f"{where}.지표[{m['이름']}].보조 는 글이어야 합니다")
+            require(m.get("상태") is None or m["상태"] in STATES,
+                    f"{where}.지표[{m['이름']}].상태 는 {' · '.join(STATES)} 중 하나여야 합니다")
+            require(isinstance(m.get("낮을수록좋음", False), bool), f"{where}.지표[{m['이름']}].낮을수록좋음 은 true · false 여야 합니다")
             if "값" in m or "기준" in m or "기준글" in m:
                 nums = [m.get("값"), m.get("기준")]
                 require(all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in nums)
@@ -271,14 +310,204 @@ def check_report(r):
                 f"지난조치[{n}].상태 는 {' · '.join(STATE_ICONS)} 중 하나여야 합니다")
 
 
-def metric_text(m):
+def metric_state(m):
+    """막대가 있으면 값 ÷ 기준으로, 없으면 제안자가 적은 상태로."""
     if "값" not in m:
-        return f"*{m['이름']}*\n{m['글']}"
-    ratio = max(0, m["값"] / m["기준"])
-    dot, cell = ("🔴", "🟥") if ratio < 0.5 else ("🟠", "🟧") if ratio < 1 else ("🟢", "🟩")
-    filled = min(BAR_CELLS, int(ratio * BAR_CELLS))  # 내림 — 기준에 못 미치면 막대가 꽉 차지 않는다
-    return f"{dot} *{m['이름']}*\n{m['글']}\n{cell * filled}{'⬜' * (BAR_CELLS - filled)}\n_{m['기준글']}_"
+        return m.get("상태")
+    ratio = m["값"] / m["기준"]
+    if m.get("낮을수록좋음"):
+        return "좋음" if ratio <= 1 else "주의" if ratio <= 1.5 else "나쁨"
+    return "나쁨" if ratio < 0.5 else "주의" if ratio < 1 else "좋음"
 
+
+def metric_scale(m):
+    """막대에서 값이 차는 길이와 기준선이 놓일 자리(0~1) — 둘 중 큰 쪽이 막대의 87% 에 온다."""
+    top = max(m["값"], m["기준"]) * 1.15
+    return max(0, m["값"]) / top, m["기준"] / top
+
+
+def metric_text(m):
+    state = metric_state(m)
+    lines = [f"{STATES[state][1]} *{m['이름']}*" if state else f"*{m['이름']}*",
+             m["글"] + (f" · {m['보조']}" if m.get("보조") else "")]
+    if "값" in m:
+        filled = round(metric_scale(m)[0] * BAR_CELLS)
+        lines += [STATES[state][2] * filled + "⬜" * (BAR_CELLS - filled), f"_{m['기준글']}_"]
+    return "\n".join(lines)
+
+
+# ---- 이미지 카드 -----------------------------------------------------------
+
+CARD_CSS = """
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:480px;background:#fff;color:#1c2024;font:15px/1.45 "Pretendard","Apple SD Gothic Neo",system-ui,sans-serif;
+  word-break:keep-all;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
+.card{padding:26px 24px 24px;background:#fff}
+.bad{--tint:#fef3f2;--ink:#d92d20;--fill:#f04438}
+.warn{--tint:#fffaeb;--ink:#b54708;--fill:#f79009}
+.good{--tint:#ecfdf3;--ink:#067647;--fill:#17b26a}
+.plain{--tint:#f4f5f7;--ink:#1c2024;--fill:#8b8d98}
+.rank{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;border-radius:50%;
+  background:#1c2024;color:#fff;font-size:14px;font-weight:700}
+.hero header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:18px}
+.eyebrow{font-size:13px;font-weight:700;color:#8b8d98}
+h1{font-size:25px;font-weight:800;letter-spacing:-.02em;line-height:1.25}
+h1 b{margin-left:4px;color:#3e63dd}
+.when{flex:none;text-align:right;font-size:12px;line-height:1.45;color:#8b8d98}
+.when b{display:block;font-size:14px;color:#1c2024}
+.hero ol{list-style:none}
+.hero li{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid #ebecf0}
+.what{flex:1;min-width:0}
+.what strong{display:block;font-size:16px;font-weight:700;line-height:1.3;letter-spacing:-.01em}
+.what span{display:block;margin-top:2px;font-size:12.5px;color:#8b8d98;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.key{flex:none;width:124px;padding:7px 10px;border-radius:10px;background:var(--tint);text-align:right}
+.key small,.key b{display:block}
+.key small{font-size:11px;line-height:1.3;color:#60646c}
+.key b{font-size:18px;font-weight:800;line-height:1.25;letter-spacing:-.02em;color:var(--ink)}
+.note{padding:14px 0;border-top:1px solid #ebecf0;font-size:15px;color:#60646c}
+.foot{display:flex;flex-wrap:wrap;gap:6px 16px;padding-top:14px;border-top:1px solid #ebecf0;font-size:13px;color:#60646c}
+.foot b{color:#1c2024}
+.meta{display:flex;align-items:center;gap:6px;margin-bottom:12px}
+.meta span:not(.rank){padding:3px 10px;border-radius:99px;background:#f4f5f7;font-size:12.5px;font-weight:600;color:#60646c}
+h2{font-size:23px;font-weight:800;line-height:1.3;letter-spacing:-.02em}
+.target{margin-top:5px;font-size:13.5px;color:#60646c}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+.tile{min-width:0;padding:13px 14px;border-radius:14px;background:var(--tint)}
+.tile:last-child:nth-child(odd){grid-column:span 2}
+.tile small{display:block;font-size:12.5px;font-weight:600;line-height:1.35;color:#60646c}
+.tile b{display:block;margin-top:3px;font-size:27px;font-weight:800;line-height:1.2;letter-spacing:-.02em;color:var(--ink)}
+.tile em{display:block;margin-top:1px;font-size:12.5px;font-style:normal;color:#60646c}
+.bar{position:relative;height:8px;margin-top:13px;border-radius:4px;background:rgba(28,32,36,.1)}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--fill)}
+.bar u{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:1px;background:#1c2024}
+.base{margin-top:7px;font-size:11.5px;font-weight:600;line-height:1.3}
+.caution{display:flex;gap:8px;margin-top:14px;padding:11px 13px;border-radius:12px;background:#fffaeb;font-size:13.5px;color:#93370d}
+"""
+MEASURE_JS = ('<script>for(const c of document.querySelectorAll(".card"))'
+              'c.dataset.h=Math.ceil(c.getBoundingClientRect().height)</script>')
+
+
+def h(value):
+    return html.escape(str(value))
+
+
+def state_class(m):
+    state = metric_state(m)
+    return STATES[state][0] if state else "plain"
+
+
+def tile_html(m):
+    out = [f'<div class="tile {state_class(m)}"><small>{h(m["이름"])}</small><b>{h(m["글"])}</b>']
+    if m.get("보조"):
+        out.append(f'<em>{h(m["보조"])}</em>')
+    if "값" in m:
+        fill, mark = (round(v * 100, 1) for v in metric_scale(m))
+        side = f"padding-left:{mark}%" if mark < 50 else f"text-align:right;padding-right:{round(100 - mark, 1)}%"
+        out.append(f'<div class="bar"><i style="width:{fill}%"></i><u style="left:{mark}%"></u></div>'
+                   f'<div class="base" style="{side}">{h(m["기준글"])}</div>')
+    return "".join(out) + "</div>"
+
+
+def hero_html(r):
+    actions, missing, past = (r.get(k) or [] for k in ("조치", "판정못한것", "지난조치"))
+    rows = "".join(
+        f'<li><span class="rank">{n}</span><div class="what"><strong>{h(a["요약"])}</strong><span>{h(a["대상"])}</span></div>'
+        f'<div class="key {state_class(a["지표"][0])}"><small>{h(a["지표"][0]["이름"])}</small><b>{h(a["지표"][0]["글"])}</b></div></li>'
+        for n, a in enumerate(actions, 1))
+    body = f"<ol>{rows}</ol>" if actions else ""
+    if r.get("안내"):
+        body += f'<p class="note">{h(r["안내"])}</p>'
+    foot = [f"<span>📝 자료를 채우면 판정할 수 있는 것 <b>{len(missing)}</b>건</span>"] if missing else []
+    if past:
+        counts = " ".join(f"{icon} <b>{sum(1 for x in past if x.get('상태') == name)}</b>"
+                          for name, icon in STATE_ICONS.items())
+        foot.append(f"<span>🔁 지난 조치 {counts}</span>")
+    if foot:
+        body += f'<div class="foot">{"".join(foot)}</div>'
+    return ('<section class="card hero"><header><div><p class="eyebrow">주간 운영 회의</p>'
+            f'<h1>이번 주에 손볼 것<b>{len(actions)}</b></h1></div>'
+            f'<div class="when"><b>{h(r["날짜"])}</b>자료 {h(r["기간"])}</div></header>{body}</section>')
+
+
+def action_html(n, a):
+    chips = "".join(f"<span>{AREA_ICONS[x]} {x}</span>" for x in a["영역"])
+    caution = f'<p class="caution"><span>⚠️</span><span>{h(a["주의"])}</span></p>' if a.get("주의") else ""
+    return (f'<section class="card"><div class="meta"><span class="rank">{n}</span>{chips}</div>'
+            f'<h2>{h(a["요약"])}</h2><p class="target">{h(a["대상"])}</p>'
+            f'<div class="grid">{"".join(map(tile_html, a["지표"]))}</div>{caution}</section>')
+
+
+def find_browser():
+    env = os.environ.get("SELLER_REVIEW_BROWSER")
+    if env is not None:  # 빈 값이면 이미지 카드를 끈다
+        return env if env and os.access(env, os.X_OK) else None
+    for path in BROWSERS:
+        if os.access(path, os.X_OK):
+            return path
+    for name in ("google-chrome", "chromium", "chromium-browser"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def draw(report):
+    """[한눈에 보기, 할 일 카드…] 를 PNG 로 그린다. 그릴 수 없으면 None — 그때는 글 카드로 올린다."""
+    browser = find_browser()
+    if not browser:
+        print("seller-review: Chrome 계열 브라우저가 없어 글 카드로 올립니다", file=sys.stderr)
+        return None
+    cards = [hero_html(report)] + [action_html(n, a) for n, a in enumerate(report.get("조치") or [], 1)]
+    try:
+        with tempfile.TemporaryDirectory(prefix="seller-review-") as tmp:
+            def chrome(tag, body, *flags):
+                page = pathlib.Path(tmp, f"{tag}.html")
+                page.write_text(f'<!doctype html><meta charset="utf-8"><style>{CARD_CSS}</style>{body}', encoding="utf-8")
+                return subprocess.run(
+                    [browser, "--headless", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--disable-extensions",
+                     "--disable-background-networking", f"--user-data-dir={tmp}/profile-{tag}", *flags, page.as_uri()],
+                    capture_output=True, timeout=60, check=True).stdout
+
+            # 카드마다 높이가 달라 먼저 잰다 — 창 크기가 곧 그림 크기다
+            dom = chrome("measure", "".join(cards) + MEASURE_JS, "--dump-dom").decode("utf-8", "replace")
+            heights = [int(x) for x in re.findall(r'<section class="card[^>]*data-h="(\d+)"', dom)]
+            if len(heights) != len(cards) or not all(40 <= x <= 3000 for x in heights):
+                raise ValueError("카드 높이를 재지 못했습니다")
+
+            def shot(i):
+                png = pathlib.Path(tmp, f"{i}.png")
+                chrome(str(i), cards[i], "--force-device-scale-factor=2",
+                       f"--window-size={CARD_WIDTH},{heights[i]}", f"--screenshot={png}")
+                data = png.read_bytes()
+                if not data.startswith(b"\x89PNG"):
+                    raise ValueError("PNG 가 아닙니다")
+                return data
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+                return list(pool.map(shot, range(len(cards))))
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        print(f"seller-review: 이미지 카드를 그리지 못해 글 카드로 올립니다({type(e).__name__})", file=sys.stderr)
+        return None
+
+
+def upload(slack, pngs, date):
+    """PNG 를 Slack 파일로 올려 파일 ID 목록을 돌려준다. 채널에 공유하지 않는다 — 글의 이미지 블록이 가리킨다."""
+    ids = []
+    try:
+        for i, png in enumerate(pngs):
+            name = f"weekly-review-{date}-{i}.png"
+            ticket = slack.call("files.getUploadURLExternal", {"filename": name, "length": len(png)}, form=True)
+            slack.put(ticket["upload_url"], png)
+            slack.call("files.completeUploadExternal", {"files": [{"id": ticket["file_id"], "title": name}]}, post=True)
+            ids.append(ticket["file_id"])
+    except (SlackError, KeyError) as e:
+        hint = " — 봇에 files:write 권한을 더하면 이미지 카드로 올라갑니다" if "missing_scope" in str(e) else ""
+        print(f"seller-review: 이미지를 올리지 못해 글 카드로 올립니다({e}){hint}", file=sys.stderr)
+        return None
+    return ids
+
+
+# ---- Slack 글 --------------------------------------------------------------
 
 def section(text):
     return {"type": "section", "text": {"type": "mrkdwn", "text": text}}
@@ -301,6 +530,10 @@ def context(text):
     return {"type": "context", "elements": [{"type": "mrkdwn", "text": text}]}
 
 
+def image(file_id, alt):
+    return {"type": "image", "slack_file": {"id": file_id}, "alt_text": alt[:2000]}
+
+
 def escape_all(value):
     if isinstance(value, str):
         return escape_mrkdwn(value)
@@ -311,25 +544,34 @@ def escape_all(value):
     return value
 
 
-def render(report):
-    """회의 결과 → [(대체 글, 블록)…]. 첫 글은 훑어보는 카드, 둘째 글(스레드)은 근거와 단서 전문이다."""
+def render(report, images=None):
+    """회의 결과 → [(대체 글, 블록)…]. 첫 글은 한눈에 보기, 스레드 답글은 할 일마다 하나다.
+
+    images(파일 ID — 한눈에 보기, 할 일 카드 순)가 있으면 지표를 그림으로 싣고, 없으면 글 카드(이모지 막대)로 싣는다.
+    """
     r = escape_all(report)
     actions, missing, past = (r.get(k) or [] for k in ("조치", "판정못한것", "지난조치"))
+    title = f"주간 운영 회의 · {r['날짜']}"
+    head = "\n".join([title] + [f"{n}. {a['요약']} — {a['대상']}" for n, a in enumerate(actions, 1)]
+                     + ([r["안내"]] if r.get("안내") else []))
     counts = [f"🗓️ {r['기간']}", f"✅ 할 일 {len(actions)}건"]
     if missing:
         counts.append(f"❔ 판정 못 함 {len(missing)}건")
-    blocks = [{"type": "header", "text": {"type": "plain_text", "text": f"📋 주간 운영 회의 · {r['날짜']}"[:150]}},
+    blocks = [{"type": "header", "text": {"type": "plain_text", "text": f"📋 {title}"[:150]}},
               context("   ".join(counts))]
+    if images:
+        blocks.append(image(images[0], head))
     if r.get("안내"):
         blocks += sections(r["안내"])
-    for n, a in enumerate(actions, 1):
-        icons = " ".join(f"{AREA_ICONS[x]} {x}" for x in a["영역"])
-        blocks.append({"type": "divider"})
-        blocks += sections(f"*{n}. {a['요약']}*\n{a['대상']}  ·  {icons}")
-        blocks.append({"type": "section",
-                       "fields": [{"type": "mrkdwn", "text": metric_text(m)[:2000]} for m in a["지표"]]})
-        if a.get("주의"):
-            blocks.append(context(f"⚠️ {a['주의']}"))
+    if not images:
+        for n, a in enumerate(actions, 1):
+            icons = " ".join(f"{AREA_ICONS[x]} {x}" for x in a["영역"])
+            blocks.append({"type": "divider"})
+            blocks += sections(f"*{n}. {a['요약']}*\n{a['대상']}  ·  {icons}")
+            blocks.append({"type": "section",
+                           "fields": [{"type": "mrkdwn", "text": metric_text(m)[:2000]} for m in a["지표"]]})
+            if a.get("주의"):
+                blocks.append(context(f"⚠️ {a['주의']}"))
     if missing:
         blocks.append({"type": "divider"})
         blocks += sections("*❔ 자료를 채우면 판정할 수 있는 것*\n" + "\n".join(f"• {x['대상']}" for x in missing))
@@ -342,23 +584,23 @@ def render(report):
     if r.get("건너뜀"):
         footer += f"\n⏭️ 건너뜀: {r['건너뜀']}"
     if actions or missing:
-        footer += "\n💬 할 일 전문 · 근거 · 단서는 스레드에 있습니다"
+        footer += "\n💬 할 일마다 근거 · 단서가 스레드에 있습니다"
     blocks += [{"type": "divider"}, context(footer)]
-    title = f"주간 운영 회의 · {r['날짜']}"
-    head = "\n".join([title] + [f"{n}. {a['요약']} — {a['대상']}" for n, a in enumerate(actions, 1)]
-                     + ([r["안내"]] if r.get("안내") else []))
     messages = [(head, blocks)]
 
-    detail = []
-    for n, a in enumerate(actions, 1):
+    for n, a in enumerate(actions, 1):  # 할 일마다 답글 하나 — 휴대폰에서 끊어 읽기 쉽다
         lines = [f"*{n}. {a['대상']}*", f"👉 {a['할일']}", f"\n*근거*\n{a['근거']}"]
         lines += [f"\n*{label}*\n{a[key]}" for key, label in
                   (("겹친신호", "함께 볼 것"), ("어디서", "어디서"), ("단서", "단서")) if a.get(key)]
-        detail.append("\n".join(lines))
+        detail = "\n".join(lines)
+        alt = "\n".join([f"{n}. {a['요약']}"] + [metric_text(m) for m in a["지표"]]
+                        + ([f"⚠️ {a['주의']}"] if a.get("주의") else []))
+        card = [image(images[n], alt)] if images else []
+        messages.append((detail, card + sections(detail)))
     if missing:
-        detail.append("*❔ 판정 못 한 것*\n" + "\n".join(
-            f"• *{x['대상']}*\n{x['채울것']}" + (f"\n_{x['어디서']}_" if x.get("어디서") else "") for x in missing))
-    messages += [(d, sections(d)) for d in detail]  # 할 일마다 답글 하나 — 휴대폰에서 끊어 읽기 쉽다
+        detail = "*❔ 판정 못 한 것*\n" + "\n".join(
+            f"• *{x['대상']}*\n{x['채울것']}" + (f"\n_{x['어디서']}_" if x.get("어디서") else "") for x in missing)
+        messages.append((detail, sections(detail)))
     return messages
 
 
@@ -366,6 +608,9 @@ def blocks_text(blocks):
     """카드에 보이는 글 전부를 한 덩어리 글로 — 카드를 올릴 수 없을 때 쓴다."""
     out = []
     for b in blocks:
+        if b["type"] == "image":
+            out.append(b["alt_text"])  # 그림에 든 것을 글로 옮긴 것
+            continue
         parts = b.get("fields") or b.get("elements") or ([b["text"]] if "text" in b else [])
         out += [p["text"] for p in parts]
     return "\n\n".join(out)
@@ -377,38 +622,72 @@ def read_report():
     except ValueError as e:
         die(f"stdin 이 JSON 이 아닙니다: {e}", EXIT_USAGE)
     check_report(report)
-    return render(report)
+    return report
 
 
-def cmd_render(_args):
-    print(json.dumps([{"text": t, "blocks": b} for t, b in read_report()], ensure_ascii=False, indent=2))
+def cmd_render(args):
+    report = read_report()
+    names = None
+    if args.images:
+        pngs = draw(report)
+        if pngs:
+            os.makedirs(args.images, exist_ok=True)
+            names = [f"weekly-review-{report['날짜']}-{i}.png" for i in range(len(pngs))]
+            for name, png in zip(names, pngs):
+                pathlib.Path(args.images, name).write_bytes(png)
+    print(json.dumps([{"text": t, "blocks": b} for t, b in render(report, names)], ensure_ascii=False, indent=2))
 
 
-def cmd_post(_args):
-    messages = read_report()
-    cid = channel_id()
-    slack = Slack(load_token())
+def post_messages(slack, cid, messages, strict_first):
+    """첫 글을 올리고 나머지를 그 스레드에 잇는다. 실패하면 SlackError 에 올라간 첫 글의 ts 를 실어 던진다."""
     first_ts = None
-    try:
-        for text, blocks in messages:
-            params = {"channel": cid, "text": text, "blocks": blocks, "unfurl_links": False, "unfurl_media": False}
-            if first_ts:
-                params["thread_ts"] = first_ts
+    for text, blocks in messages:
+        params = {"channel": cid, "text": text, "blocks": blocks, "unfurl_links": False, "unfurl_media": False}
+        if first_ts:
+            params["thread_ts"] = first_ts
+        try:
             try:
                 posted = slack.call("chat.postMessage", params, post=True)
             except SlackError as e:
-                if "invalid_blocks" not in str(e):
+                if "invalid_blocks" not in str(e) or (strict_first and not first_ts):
                     raise
                 # 블록 거절은 게시 안 됨이 보장된다 — 회의 결과를 잃지 않게 글만으로 한 번 더 올린다
                 print(f"seller-review: Slack 이 카드를 거절해 글로 올립니다({e})", file=sys.stderr)
                 params["text"] = blocks_text(params.pop("blocks"))
                 posted = slack.call("chat.postMessage", params, post=True)
-            first_ts = first_ts or posted["ts"]
+        except SlackError as e:
+            e.first_ts = first_ts
+            raise
+        first_ts = first_ts or posted["ts"]
+    return first_ts
+
+
+def cmd_post(_args):
+    report = read_report()
+    cid = channel_id()
+    slack = Slack(load_token())
+    pngs = draw(report)
+    images = upload(slack, pngs, report["날짜"]) if pngs else None
+    # 이미지 블록은 올린 직후 거절될 수 있다 — 한 번 기다려 다시 보고, 그래도 안 되면 글 카드로 올린다
+    plans = [images, images, None] if images else [None]
+    try:
+        for i, plan in enumerate(plans):
+            messages = render(report, plan)
+            try:
+                first_ts = post_messages(slack, cid, messages, strict_first=plan is not None)
+                break
+            except SlackError as e:
+                if plan is None or e.first_ts or "invalid_blocks" not in str(e):
+                    raise
+                if plans[i + 1] is None:
+                    print(f"seller-review: Slack 이 이미지 카드를 거절해 글 카드로 올립니다({e})", file=sys.stderr)
+                else:
+                    time.sleep(3)
     except SlackError as e:
         hint = " — 그 채널에서 봇을 초대하세요." if "not_in_channel" in str(e) else ""
-        done = f" 이미 올라간 글 ts={first_ts}." if first_ts else ""
+        done = f" 이미 올라간 글 ts={e.first_ts}." if getattr(e, "first_ts", None) else ""
         die(f"게시 실패: {e}{hint}{done} 글이 올라갔을 수 있으니 다시 실행하기 전에 채널을 확인하세요.", EXIT_API)
-    print(f"ts={first_ts} parts={len(messages)}")
+    print(f"ts={first_ts} parts={len(messages)} images={len(plan) if plan else 0}")
 
 
 def cmd_save(args):
@@ -451,7 +730,8 @@ def main():
     c = sub.add_parser("channel")
     c.add_argument("target")
     sub.add_parser("post")
-    sub.add_parser("render")
+    r = sub.add_parser("render")
+    r.add_argument("--images", metavar="DIR")
     s = sub.add_parser("save")
     s.add_argument("date")
     v = sub.add_parser("prev")
