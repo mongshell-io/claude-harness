@@ -69,4 +69,6 @@ weekly-review ───┼─ stock-analyst ───┼──▶ claim-verifier
 - 직접: `/mongshell-seller:weekly-review` — 올리지 않고 보기만 하려면 `/mongshell-seller:weekly-review dry-run`.
 - 매주: Claude 앱의 예약 작업에 위 명령을 프롬프트로 넣는다. 예약 작업은 이 PC 에서 돌므로 PC 가 깨어 있고 앱이 열려 있어야 한다.
 
+채널에는 할 일마다 요약 · 지표 막대 · 주의 한 줄만 카드로 올라가고, 할 일 전문 · 근거 · 단서는 그 글의 스레드에 붙는다. 막대는 값 ÷ 기준이다 — 🔴 절반 미만 · 🟠 기준 미만 · 🟢 기준 이상.
+
 회의 기록은 `~/.claude/mongshell-seller/weekly-review/<날짜>.json` 에 쌓인다. 다음 회의가 직전 기록을 읽어 지난 조치의 숫자가 어떻게 변했는지 추적한다.
