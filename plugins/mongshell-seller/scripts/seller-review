@@ -2,7 +2,8 @@
 """seller-review — 주간 운영 회의의 결정적 부분(채널 설정 · Slack 게시 · 회의 기록)을 맡는다.
 
   seller-review channel NAME|ID    결과를 올릴 채널을 정해 설정 파일에 저장한다 (봇이 그 채널에 들어가 있어야 한다)
-  seller-review post               stdin 의 글(Slack mrkdwn)을 채널에 올린다. 길면 나눠 첫 글의 스레드에 잇는다
+  seller-review post               stdin 의 회의 결과(JSON)를 카드로 그려 채널에 올린다. 근거와 단서 전문은 스레드에 잇는다
+  seller-review render             post 와 같은 입력을 받아 올리지 않고, 올릴 글(Slack 블록 JSON)만 출력한다
   seller-review save DATE          stdin 의 JSON 을 DATE(YYYY-MM-DD) 회의 기록으로 저장한다
   seller-review prev [--before DATE]   가장 최근 회의 기록(JSON)을 출력한다. 없으면 `none` 한 줄
 
@@ -21,6 +22,7 @@ import argparse
 import datetime
 import http.client
 import json
+import math
 import os
 import re
 import ssl
@@ -39,7 +41,10 @@ CONFIG = os.path.join(HOME, "config.json")
 RECORDS = os.path.join(HOME, "weekly-review")
 CHANNEL_ID_RE = re.compile(r"[CG][A-Z0-9]{8,}")
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
-PART_LIMIT = 3500  # Slack 은 긴 글을 자른다 — 문단 경계에서 나눠 스레드로 잇는다
+TEXT_LIMIT = 2900  # Slack section 블록의 글은 3000자까지
+BAR_CELLS = 8
+AREA_ICONS = {"재고": "📦", "광고": "📣", "상품": "🏷️"}
+STATE_ICONS = {"나아짐": "🟢", "그대로": "⚪", "나빠짐": "🔴"}
 
 EXIT_API, EXIT_CONFIG, EXIT_USAGE = 3, 4, 64
 
@@ -216,47 +221,194 @@ def cmd_channel(args):
     print(f"channel={cid}")
 
 
-def split_parts(text):
-    parts, current = [], ""
-    for para in text.strip().split("\n\n"):
-        while len(para) > PART_LIMIT:  # 한 문단이 한도보다 길면 줄 경계에서 자른다
-            cut = para.rfind("\n", 0, PART_LIMIT)
-            cut = cut if cut > 0 else PART_LIMIT
-            if current:
-                parts.append(current)
-                current = ""
-            parts.append(para[:cut])
-            para = para[cut:].lstrip("\n")
-        if current and len(current) + 2 + len(para) > PART_LIMIT:
-            parts.append(current)
-            current = para
-        else:
-            current = f"{current}\n\n{para}" if current else para
-    if current:
-        parts.append(current)
-    return parts
+def require(cond, msg):
+    if not cond:
+        die(f"회의 결과 형식 오류: {msg}", EXIT_USAGE)
+
+
+def check_report(r):
+    """올리기 전에 꼴을 확인한다 — 틀린 곳을 짚어 돌려줘야 진행자가 고쳐 다시 낼 수 있다."""
+    require(isinstance(r, dict), "JSON 객체여야 합니다")
+
+    def strings(obj, where, required, optional=()):
+        require(isinstance(obj, dict), f"{where} 는 객체여야 합니다")
+        for key in required:
+            require(isinstance(obj.get(key), str) and obj[key].strip(), f"{where}.{key} 글이 필요합니다")
+        for key in optional:
+            require(obj.get(key) is None or isinstance(obj[key], str), f"{where}.{key} 는 글이어야 합니다")
+        unknown = set(obj) - set(required) - set(optional) - {"순위", "영역", "지표"}
+        require(not unknown, f"{where} 에 모르는 칸이 있습니다: {', '.join(sorted(unknown))}")
+
+    unknown = set(r) - {"날짜", "기간", "안내", "조치", "판정못한것", "지난조치", "집계", "건너뜀"}
+    require(not unknown, f"모르는 칸이 있습니다: {', '.join(sorted(unknown))}")
+    strings({k: r.get(k) for k in ("날짜", "기간", "집계", "안내", "건너뜀")}, "결과",
+            ("날짜", "기간", "집계"), ("안내", "건너뜀"))
+    for key in ("조치", "판정못한것", "지난조치"):
+        require(isinstance(r.get(key) or [], list), f"{key} 는 목록이어야 합니다")
+    require(r.get("조치") or r.get("안내"), "조치가 없으면 안내에 그 이유가 필요합니다")
+    require(len(r.get("조치") or []) <= 5, "조치는 다섯 개까지입니다")
+    for n, a in enumerate(r.get("조치") or [], 1):
+        where = f"조치[{n}]"
+        strings(a, where, ("대상", "요약", "할일", "근거"), ("주의", "겹친신호", "어디서", "단서"))
+        areas = a.get("영역")
+        require(isinstance(areas, list) and areas and all(x in AREA_ICONS for x in areas),
+                f"{where}.영역 은 {' · '.join(AREA_ICONS)} 의 목록이어야 합니다")
+        metrics = a.get("지표")
+        require(isinstance(metrics, list) and 1 <= len(metrics) <= 4, f"{where}.지표 는 1~4개여야 합니다")
+        for m in metrics:
+            require(isinstance(m, dict) and all(isinstance(m.get(k), str) and m[k].strip() for k in ("이름", "글")),
+                    f"{where}.지표 마다 이름 · 글이 필요합니다")
+            if "값" in m or "기준" in m or "기준글" in m:
+                nums = [m.get("값"), m.get("기준")]
+                require(all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in nums)
+                        and nums[1] > 0 and isinstance(m.get("기준글"), str) and m["기준글"].strip(),
+                        f"{where}.지표[{m['이름']}] 막대에는 값(수) · 기준(0보다 큰 수) · 기준글이 모두 필요합니다")
+    for n, x in enumerate(r.get("판정못한것") or [], 1):
+        strings(x, f"판정못한것[{n}]", ("대상", "채울것"), ("어디서", "근거"))
+    for n, x in enumerate(r.get("지난조치") or [], 1):
+        strings(x, f"지난조치[{n}]", ("대상", "변화"), ("상태",))
+        require(x.get("상태") is None or x["상태"] in STATE_ICONS,
+                f"지난조치[{n}].상태 는 {' · '.join(STATE_ICONS)} 중 하나여야 합니다")
+
+
+def metric_text(m):
+    if "값" not in m:
+        return f"*{m['이름']}*\n{m['글']}"
+    ratio = max(0, m["값"] / m["기준"])
+    dot, cell = ("🔴", "🟥") if ratio < 0.5 else ("🟠", "🟧") if ratio < 1 else ("🟢", "🟩")
+    filled = min(BAR_CELLS, int(ratio * BAR_CELLS))  # 내림 — 기준에 못 미치면 막대가 꽉 차지 않는다
+    return f"{dot} *{m['이름']}*\n{m['글']}\n{cell * filled}{'⬜' * (BAR_CELLS - filled)}\n_{m['기준글']}_"
+
+
+def section(text):
+    return {"type": "section", "text": {"type": "mrkdwn", "text": text}}
+
+
+def sections(text):
+    """긴 글은 줄 경계에서 나눈다 — 잘라 버리지 않는다."""
+    out = []
+    while len(text) > TEXT_LIMIT:
+        cut = text.rfind("\n", 1, TEXT_LIMIT)
+        cut = cut if cut > 0 else TEXT_LIMIT
+        out.append(section(text[:cut]))
+        text = text[cut:].lstrip("\n")
+    if text:
+        out.append(section(text))
+    return out
+
+
+def context(text):
+    return {"type": "context", "elements": [{"type": "mrkdwn", "text": text}]}
+
+
+def escape_all(value):
+    if isinstance(value, str):
+        return escape_mrkdwn(value)
+    if isinstance(value, list):
+        return [escape_all(v) for v in value]
+    if isinstance(value, dict):
+        return {k: escape_all(v) for k, v in value.items()}
+    return value
+
+
+def render(report):
+    """회의 결과 → [(대체 글, 블록)…]. 첫 글은 훑어보는 카드, 둘째 글(스레드)은 근거와 단서 전문이다."""
+    r = escape_all(report)
+    actions, missing, past = (r.get(k) or [] for k in ("조치", "판정못한것", "지난조치"))
+    counts = [f"🗓️ {r['기간']}", f"✅ 할 일 {len(actions)}건"]
+    if missing:
+        counts.append(f"❔ 판정 못 함 {len(missing)}건")
+    blocks = [{"type": "header", "text": {"type": "plain_text", "text": f"📋 주간 운영 회의 · {r['날짜']}"[:150]}},
+              context("   ".join(counts))]
+    if r.get("안내"):
+        blocks += sections(r["안내"])
+    for n, a in enumerate(actions, 1):
+        icons = " ".join(f"{AREA_ICONS[x]} {x}" for x in a["영역"])
+        blocks.append({"type": "divider"})
+        blocks += sections(f"*{n}. {a['요약']}*\n{a['대상']}  ·  {icons}")
+        blocks.append({"type": "section",
+                       "fields": [{"type": "mrkdwn", "text": metric_text(m)[:2000]} for m in a["지표"]]})
+        if a.get("주의"):
+            blocks.append(context(f"⚠️ {a['주의']}"))
+    if missing:
+        blocks.append({"type": "divider"})
+        blocks += sections("*❔ 자료를 채우면 판정할 수 있는 것*\n" + "\n".join(f"• {x['대상']}" for x in missing))
+    if past:
+        blocks.append({"type": "divider"})
+        blocks += sections("*🔁 지난 회의 조치*\n" + "\n".join(
+            f"{STATE_ICONS[x['상태']] + ' ' + x['상태'] if x.get('상태') else '•'} *{x['대상']}*\n      {x['변화']}"
+            for x in past))
+    footer = f"🔍 {r['집계']}"
+    if r.get("건너뜀"):
+        footer += f"\n⏭️ 건너뜀: {r['건너뜀']}"
+    if actions or missing:
+        footer += "\n💬 할 일 전문 · 근거 · 단서는 스레드에 있습니다"
+    blocks += [{"type": "divider"}, context(footer)]
+    title = f"주간 운영 회의 · {r['날짜']}"
+    head = "\n".join([title] + [f"{n}. {a['요약']} — {a['대상']}" for n, a in enumerate(actions, 1)]
+                     + ([r["안내"]] if r.get("안내") else []))
+    messages = [(head, blocks)]
+
+    detail = []
+    for n, a in enumerate(actions, 1):
+        lines = [f"*{n}. {a['대상']}*", f"👉 {a['할일']}", f"\n*근거*\n{a['근거']}"]
+        lines += [f"\n*{label}*\n{a[key]}" for key, label in
+                  (("겹친신호", "함께 볼 것"), ("어디서", "어디서"), ("단서", "단서")) if a.get(key)]
+        detail.append("\n".join(lines))
+    if missing:
+        detail.append("*❔ 판정 못 한 것*\n" + "\n".join(
+            f"• *{x['대상']}*\n{x['채울것']}" + (f"\n_{x['어디서']}_" if x.get("어디서") else "") for x in missing))
+    messages += [(d, sections(d)) for d in detail]  # 할 일마다 답글 하나 — 휴대폰에서 끊어 읽기 쉽다
+    return messages
+
+
+def blocks_text(blocks):
+    """카드에 보이는 글 전부를 한 덩어리 글로 — 카드를 올릴 수 없을 때 쓴다."""
+    out = []
+    for b in blocks:
+        parts = b.get("fields") or b.get("elements") or ([b["text"]] if "text" in b else [])
+        out += [p["text"] for p in parts]
+    return "\n\n".join(out)
+
+
+def read_report():
+    try:
+        report = json.loads(sys.stdin.read())
+    except ValueError as e:
+        die(f"stdin 이 JSON 이 아닙니다: {e}", EXIT_USAGE)
+    check_report(report)
+    return render(report)
+
+
+def cmd_render(_args):
+    print(json.dumps([{"text": t, "blocks": b} for t, b in read_report()], ensure_ascii=False, indent=2))
 
 
 def cmd_post(_args):
-    text = sys.stdin.read()
-    if not text.strip():
-        die("올릴 글이 비었습니다 (stdin).", EXIT_USAGE)
+    messages = read_report()
     cid = channel_id()
     slack = Slack(load_token())
-    parts = split_parts(escape_mrkdwn(text))
     first_ts = None
     try:
-        for part in parts:
-            params = {"channel": cid, "text": part, "unfurl_links": False, "unfurl_media": False}
+        for text, blocks in messages:
+            params = {"channel": cid, "text": text, "blocks": blocks, "unfurl_links": False, "unfurl_media": False}
             if first_ts:
                 params["thread_ts"] = first_ts
-            posted = slack.call("chat.postMessage", params, post=True)
+            try:
+                posted = slack.call("chat.postMessage", params, post=True)
+            except SlackError as e:
+                if "invalid_blocks" not in str(e):
+                    raise
+                # 블록 거절은 게시 안 됨이 보장된다 — 회의 결과를 잃지 않게 글만으로 한 번 더 올린다
+                print(f"seller-review: Slack 이 카드를 거절해 글로 올립니다({e})", file=sys.stderr)
+                params["text"] = blocks_text(params.pop("blocks"))
+                posted = slack.call("chat.postMessage", params, post=True)
             first_ts = first_ts or posted["ts"]
     except SlackError as e:
         hint = " — 그 채널에서 봇을 초대하세요." if "not_in_channel" in str(e) else ""
         done = f" 이미 올라간 글 ts={first_ts}." if first_ts else ""
         die(f"게시 실패: {e}{hint}{done} 글이 올라갔을 수 있으니 다시 실행하기 전에 채널을 확인하세요.", EXIT_API)
-    print(f"ts={first_ts} parts={len(parts)}")
+    print(f"ts={first_ts} parts={len(messages)}")
 
 
 def cmd_save(args):
@@ -299,12 +451,13 @@ def main():
     c = sub.add_parser("channel")
     c.add_argument("target")
     sub.add_parser("post")
+    sub.add_parser("render")
     s = sub.add_parser("save")
     s.add_argument("date")
     v = sub.add_parser("prev")
     v.add_argument("--before")
     args = p.parse_args()
-    {"channel": cmd_channel, "post": cmd_post, "save": cmd_save, "prev": cmd_prev}[args.cmd](args)
+    {"channel": cmd_channel, "post": cmd_post, "render": cmd_render, "save": cmd_save, "prev": cmd_prev}[args.cmd](args)
 
 
 if __name__ == "__main__":
