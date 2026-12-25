@@ -88,8 +88,7 @@ weekly-review ───┼─ stock-analyst ───┼──▶ claim-verifier
 
 | 환경 설정 | 값 |
 |---|---|
-| 허용 도메인 | `slack.com` · `*.slack.com` |
-| network secret | 허용 사이트 `slack.com` · `*.slack.com`, 헤더 `Authorization`, 접두어 `Bearer`, 값은 봇 토큰 |
+| network secret | 허용 사이트 `*.slack.com`, 헤더 `Authorization`, 접두어 `Bearer`, 값은 봇 토큰 |
 | 환경 변수 | `SELLER_REVIEW_CHANNEL` = 채널 ID |
 | setup script | 아래 한 줄 |
 
@@ -97,6 +96,7 @@ weekly-review ───┼─ stock-analyst ───┼──▶ claim-verifier
 (apt-get update && apt-get install -y fonts-noto-cjk fonts-noto-color-emoji) || true
 ```
 
+- network secret 이 그 호스트의 접속도 함께 연다 — 허용 도메인을 따로 넣지 않는다. 허용 사이트는 `*.slack.com` 하나다(`slack.com` 을 같이 넣으면 거절되고, 이 규칙은 하위 호스트에만 토큰을 붙인다). 그래서 스크립트는 API 를 `www.slack.com` 으로 부른다.
 - 토큰은 프록시가 Slack 요청에 붙인다 — 스크립트는 macOS 가 아니면 `Authorization` 헤더 없이 보낸다. 봇 토큰을 환경 변수에 넣지 않는다(환경 사용자 모두에게 보이고, 스크립트도 읽지 않는다).
 - setup script 는 한글 · 이모지 글꼴을 깐다. 글꼴이 없으면 이미지 카드의 한글이 깨질 수 있다.
-- `not_authed` · `invalid_auth`(종료 코드 4)는 network secret 이, 네트워크 오류(`URLError`)는 허용 도메인이 빠졌거나 틀렸다는 신호다.
+- `not_authed` · `invalid_auth`(종료 코드 4)는 network secret 이, 네트워크 오류(`URLError`)는 network secret 의 허용 사이트(`*.slack.com`)가 빠졌거나 틀렸다는 신호다.

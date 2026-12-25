@@ -56,9 +56,12 @@ DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 THREAD_TS_RE = re.compile(r"\d+\.\d+", re.ASCII)
 RECORD_NAME_RE = re.compile(r"weekly-review-(\d{4}-\d{2}-\d{2})\.json", re.ASCII)
 FILES_HOST = "https://files.slack.com/"
-SECRET_HINT = ("환경의 network secret(허용 사이트 slack.com · *.slack.com, 헤더 Authorization, 접두어 Bearer)이 "
+# slack.com 이 아니라 www.slack.com 으로 부른다 — 클라우드 환경의 network secret 은 호스트를 `*.slack.com` 으로만
+# 받고(같은 secret 에 slack.com 을 더하면 거절된다), 그 규칙은 하위 호스트에만 토큰을 붙인다. 같은 API 가 응답한다.
+API_BASE = "https://www.slack.com/api/"
+SECRET_HINT = ("환경의 network secret(허용 사이트 *.slack.com, 헤더 Authorization, 접두어 Bearer)이 "
                "없거나 틀렸습니다")
-DOMAIN_HINT = "환경의 허용 도메인에 slack.com · *.slack.com 이 없는지 확인하세요"
+DOMAIN_HINT = "환경의 network secret 허용 사이트에 *.slack.com 이 없는지 확인하세요"
 TEXT_LIMIT = 2900  # Slack section 블록의 글은 3000자까지
 BAR_CELLS = 8
 AREA_ICONS = {"재고": "📦", "광고": "📣", "상품": "🏷️"}
@@ -214,7 +217,7 @@ class Slack:
         return {"Authorization": f"Bearer {self._token}"} if self._token else {}
 
     def _once(self, method, params, post, form):
-        url = f"https://slack.com/api/{method}"
+        url = f"{API_BASE}{method}"
         headers = self._auth()
         if post:
             data = json.dumps(params).encode("utf-8")
