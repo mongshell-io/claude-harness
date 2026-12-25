@@ -43,7 +43,7 @@ weekly-review ───┼─ stock-analyst ───┼──▶ claim-verifier
 ## 전제
 
 - MCP 서버 `sellcaddie`(셀캐디) 가 세션에 연결돼 있어야 한다. `gambau`(감바우) 는 지금 재고의 기준 자료다 — 없으면 재고 분석가는 "지금 품절"을 주장하지 않고 끝난 품절의 놓친 크기만 내며, 그 사실을 글에 적는다. 두 서버 모두 사용자 범위(user scope)로 연결해 두면 어느 폴더에서 돌려도 붙는다.
-- Slack 은 `mongshell-ops` 와 같은 봇(**Mongshell-Claude**)과 같은 키체인 항목을 쓴다 — 토큰 셋업은 [mongshell-ops README](../mongshell-ops/README.md) 「새 PC 셋업」 2번. Slack MCP 커넥터는 다른 워크스페이스에 묶여 있을 수 있어 쓰지 않는다.
+- Slack 은 `mongshell-ops` 와 같은 봇(**Mongshell-Claude**)과 같은 키체인 항목을 쓴다(클라우드에서는 키체인 대신 환경의 network secret — 「클라우드 예약 작업으로 돌리기」) — 토큰 셋업은 [mongshell-ops README](../mongshell-ops/README.md) 「새 PC 셋업」 2번. Slack MCP 커넥터는 다른 워크스페이스에 묶여 있을 수 있어 쓰지 않는다.
 
 ## 셋업
 
@@ -62,18 +62,41 @@ weekly-review ───┼─ stock-analyst ───┼──▶ claim-verifier
    plugins/mongshell-seller/scripts/seller-review channel <채널 이름>
    ```
 
-   채널 목록을 읽을 권한이 봇에 없으면 스크립트가 채널 ID 를 직접 달라고 한다.
+   환경 변수 `SELLER_REVIEW_CHANNEL`(채널 ID)이 있으면 설정 파일보다 먼저 쓴다. 채널 목록을 읽을 권한이 봇에 없으면 스크립트가 채널 ID 를 직접 달라고 한다.
+
+4. 봇 권한을 확인한다 — [api.slack.com/apps](https://api.slack.com/apps) › Mongshell-Claude › OAuth & Permissions › Bot Token Scopes. 모자라면 더하고 워크스페이스에 다시 설치한다(토큰은 그대로다).
+   - `files:write` — 회의 기록과 이미지 카드를 올린다.
+   - `files:read` — 지난 회의 기록을 읽는다.
 
 ## 실행
 
 - 직접: `/mongshell-seller:weekly-review` — 올리지 않고 보기만 하려면 `/mongshell-seller:weekly-review dry-run`.
-- 매주: Claude 앱의 예약 작업에 위 명령을 프롬프트로 넣는다. 예약 작업은 이 PC 에서 돌므로 PC 가 깨어 있고 앱이 열려 있어야 한다.
+- 매주: Claude 앱의 예약 작업에 위 명령을 프롬프트로 넣는다. PC 예약 작업은 이 PC 에서 돌므로 PC 가 깨어 있고 앱이 열려 있어야 한다. PC 없이 돌리려면 아래 「클라우드 예약 작업으로 돌리기」.
 
 채널에는 **한눈에 보기** 이미지 한 장(할 일마다 요약 · 대상 · 첫 지표)이 올라가고, 그 글의 스레드에 할 일마다 **지표 카드** 이미지와 할 일 전문 · 근거 · 단서가 붙는다. 막대의 세로선이 기준(리드타임 · 손익분기 등)이고, 색은 값 ÷ 기준이다 — 빨강 절반 미만 · 주황 기준 미만 · 초록 기준 이상(작을수록 좋은 지표는 반대로, 기준의 1.5배까지 주황).
 
 이미지 카드에는 둘이 필요하다 — 없으면 같은 내용이 글 카드(이모지 막대)로 올라가고, 스크립트가 사유를 stderr 에 적는다.
 
-- 이 PC 의 Chrome 계열 브라우저(Chrome · Edge · Chromium · Brave) — 카드를 그린다. 다른 경로는 `SELLER_REVIEW_BROWSER`.
-- 봇의 `files:write` 권한 — [api.slack.com/apps](https://api.slack.com/apps) › Mongshell-Claude › OAuth & Permissions › Bot Token Scopes 에 더하고 워크스페이스에 다시 설치한다(토큰은 그대로다).
+- 돌리는 기기의 Chrome 계열 브라우저(Chrome · Edge · Chromium · Brave) — 카드를 그린다. 다른 경로는 `SELLER_REVIEW_BROWSER`, 그다음 `CHROME_PATH`.
+- 봇의 `files:write` 권한(셋업 4번).
 
-회의 기록은 `~/.claude/mongshell-seller/weekly-review/<날짜>.json` 에 쌓인다. 다음 회의가 직전 기록을 읽어 지난 조치의 숫자가 어떻게 변했는지 추적한다.
+회의 기록은 회의 글의 스레드에 `weekly-review-<날짜>.json` 파일로 남는다. 다음 회의가 채널에서 이 봇이 올린 직전 기록을 읽어 지난 조치의 숫자가 어떻게 변했는지 추적한다 — 파일을 지우면 그 회의는 추적되지 않는다. PC 와 클라우드가 같은 채널을 쓰면 기록도 이어진다.
+
+## 클라우드 예약 작업으로 돌리기
+
+클라우드 예약 작업은 실행마다 새 Linux 환경에서 돈다. 키체인도 설정 파일도 없으므로 환경에 아래를 둔다. 「전제」 의 MCP 서버와 이 플러그인도 그 세션에 있어야 한다.
+
+| 환경 설정 | 값 |
+|---|---|
+| 허용 도메인 | `slack.com` · `*.slack.com` |
+| network secret | 허용 사이트 `slack.com` · `*.slack.com`, 헤더 `Authorization`, 접두어 `Bearer`, 값은 봇 토큰 |
+| 환경 변수 | `SELLER_REVIEW_CHANNEL` = 채널 ID |
+| setup script | 아래 한 줄 |
+
+```bash
+apt-get install -y fonts-noto-cjk fonts-noto-color-emoji || true
+```
+
+- 토큰은 프록시가 Slack 요청에 붙인다 — 스크립트는 macOS 가 아니면 `Authorization` 헤더 없이 보낸다. 봇 토큰을 환경 변수에 넣지 않는다(환경 사용자 모두에게 보이고, 스크립트도 읽지 않는다).
+- setup script 는 한글 · 이모지 글꼴을 깐다. 글꼴이 없으면 이미지 카드의 한글이 깨질 수 있다.
+- 종료 코드 4 와 `not_authed` · `invalid_auth` 는 network secret 이, 네트워크 오류(`URLError`)는 허용 도메인이 빠졌거나 틀렸다는 신호다.
