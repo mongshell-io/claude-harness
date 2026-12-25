@@ -6,19 +6,24 @@
                                    그릴 브라우저나 봇의 files:write 권한이 없으면 글 카드(이모지 막대)로 올린다
   seller-review render [--images DIR]   post 와 같은 입력을 받아 올리지 않고, 올릴 글(Slack 블록 JSON)만 출력한다.
                                    --images 를 주면 이미지 카드를 DIR 에 PNG 로 저장한다
-  seller-review save DATE          stdin 의 JSON 을 DATE(YYYY-MM-DD) 회의 기록으로 저장한다
-  seller-review prev [--before DATE]   가장 최근 회의 기록(JSON)을 출력한다. 없으면 `none` 한 줄
+  seller-review save DATE --thread TS   stdin 의 JSON 을 DATE(YYYY-MM-DD) 회의 기록으로, 회의 글(TS = post 가 준 ts)의
+                                   스레드에 weekly-review-DATE.json 파일로 올린다
+  seller-review prev [--before DATE]   채널에서 이 봇이 올린 회의 기록 중 DATE(기본 오늘)보다 앞선 가장 최근 것(JSON)을
+                                   출력한다. 없으면 `none` 한 줄
 
-결과 줄: channel=<ID> · ts=<첫 글 ts> parts=<글 수> images=<이미지 수> · saved=<경로> · none
+결과 줄: channel=<ID> · ts=<첫 글 ts> parts=<글 수> images=<이미지 수> · saved=<파일 ID> · none
 
-종료 코드: 0 성공 · 3 Slack API 오류 · 4 설정(토큰 · 채널) 오류 · 64 사용법 오류
+종료 코드: 0 성공 · 3 Slack 오류(API · 네트워크 · 기록 파일 받기) · 4 설정(토큰 · network secret · 채널) 오류 · 64 사용법 오류
+
+봇 토큰: macOS 는 키체인(account=claude, service=slack-onuheim-claude-bot)에서 읽는다. 그 밖의 OS 는 프록시 모드 —
+Authorization 헤더 없이 보내고, 클라우드 환경의 network secret 이 프록시에서 붙인다.
+토큰은 어떤 출력에도 싣지 않는다.
 
 설정 (환경변수로 덮어쓸 수 있다):
-  SELLER_REVIEW_HOME     설정 · 기록 폴더 (기본 ~/.claude/mongshell-seller)
-  SELLER_SLACK_CHANNEL   채널 ID. 없으면 설정 파일(config.json)의 slackChannel
-  SELLER_REVIEW_BROWSER  이미지 카드를 그릴 Chrome 계열 브라우저 경로. 없으면 설치된 것을 찾는다. 빈 값이면 이미지 카드를 끈다
-  SELLER_SLACK_TOKEN     봇 토큰. 없으면 macOS 키체인(account=claude, service=slack-onuheim-claude-bot)
-토큰은 어떤 출력에도 싣지 않는다.
+  SELLER_REVIEW_HOME     설정 폴더 (기본 ~/.claude/mongshell-seller)
+  SELLER_REVIEW_CHANNEL  채널 ID. 없으면 설정 파일(config.json)의 slackChannel
+  SELLER_REVIEW_BROWSER  이미지 카드를 그릴 Chrome 계열 브라우저 경로. 없으면 CHROME_PATH, 그다음 설치된 것을 찾는다.
+                         빈 값이면 이미지 카드를 끈다
 """
 
 import argparse
@@ -46,9 +51,14 @@ KEYCHAIN_SERVICE = "slack-onuheim-claude-bot"
 SECURITY_BIN = "/usr/bin/security"
 HOME = os.path.expanduser(os.environ.get("SELLER_REVIEW_HOME", "~/.claude/mongshell-seller"))
 CONFIG = os.path.join(HOME, "config.json")
-RECORDS = os.path.join(HOME, "weekly-review")
 CHANNEL_ID_RE = re.compile(r"[CG][A-Z0-9]{8,}")
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
+THREAD_TS_RE = re.compile(r"\d+\.\d+", re.ASCII)
+RECORD_NAME_RE = re.compile(r"weekly-review-(\d{4}-\d{2}-\d{2})\.json", re.ASCII)
+FILES_HOST = "https://files.slack.com/"
+SECRET_HINT = ("환경의 network secret(허용 사이트 slack.com · *.slack.com, 헤더 Authorization, 접두어 Bearer)이 "
+               "없거나 틀렸습니다")
+DOMAIN_HINT = "환경의 허용 도메인에 slack.com · *.slack.com 이 없는지 확인하세요"
 TEXT_LIMIT = 2900  # Slack section 블록의 글은 3000자까지
 BAR_CELLS = 8
 AREA_ICONS = {"재고": "📦", "광고": "📣", "상품": "🏷️"}
@@ -61,6 +71,9 @@ BROWSERS = (
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
     "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
 )
 
 EXIT_API, EXIT_CONFIG, EXIT_USAGE = 3, 4, 64
@@ -112,16 +125,22 @@ def read_config():
 
 
 def channel_id():
-    cid = os.environ.get("SELLER_SLACK_CHANNEL") or read_config().get("slackChannel")
+    env = os.environ.get("SELLER_REVIEW_CHANNEL")
+    if env:
+        if not CHANNEL_ID_RE.fullmatch(env):
+            die("SELLER_REVIEW_CHANNEL 이 채널 ID(C… · G…) 꼴이 아닙니다.", EXIT_CONFIG)
+        return env
+    cid = read_config().get("slackChannel")
     if not cid or not CHANNEL_ID_RE.fullmatch(cid):
-        die("채널이 정해지지 않았습니다. `seller-review channel <채널 이름>` 을 먼저 실행하세요.", EXIT_CONFIG)
+        die("채널이 정해지지 않았습니다. `seller-review channel <채널 이름>` 을 먼저 실행하거나 "
+            "SELLER_REVIEW_CHANNEL 에 채널 ID 를 지정하세요.", EXIT_CONFIG)
     return cid
 
 
 def load_token():
-    token = os.environ.get("SELLER_SLACK_TOKEN")
-    if token:
-        return token.strip()
+    """키체인의 봇 토큰. 키체인이 없는 OS 에서는 None — 프록시가 토큰을 붙이는 프록시 모드다."""
+    if sys.platform != "darwin":
+        return None
     try:
         out = subprocess.run(
             [SECURITY_BIN, "find-generic-password", "-a", KEYCHAIN_ACCOUNT, "-s", KEYCHAIN_SERVICE, "-w"],
@@ -130,8 +149,7 @@ def load_token():
     except (FileNotFoundError, subprocess.TimeoutExpired):
         out = None
     if out is None or out.returncode != 0 or not out.stdout.strip():
-        die("봇 토큰이 없습니다. 플러그인 README 의 '셋업' 대로 키체인에 넣거나 SELLER_SLACK_TOKEN 을 지정하세요.",
-            EXIT_CONFIG)
+        die("봇 토큰이 없습니다. 플러그인 README 의 '셋업' 대로 키체인에 넣으세요.", EXIT_CONFIG)
     return out.stdout.strip()
 
 
@@ -165,9 +183,12 @@ class Slack:
 
     def call(self, method, params, post=False, form=False):
         """조회는 일시 오류를 재시도한다. 게시는 429(게시 안 됨이 보장됨)만 재시도한다 — 두 번 올라가지 않게."""
+        return self._retry(method, lambda: self._once(method, params, post, form), repeatable=not post)
+
+    def _retry(self, label, send, repeatable):
         for attempt in range(4):
             try:
-                return self._once(method, params, post, form)
+                return send()
             except urllib.error.HTTPError as e:
                 if e.code == 429:
                     try:
@@ -176,20 +197,25 @@ class Slack:
                         wait = 5
                     time.sleep(min(max(1, wait), 60))
                     continue
-                if e.code >= 500 and not post and attempt < 3:
+                if e.code >= 500 and repeatable and attempt < 3:
                     time.sleep(3)
                     continue
-                raise SlackError(f"{method}: HTTP {e.code}") from None
+                raise SlackError(f"{label}: HTTP {e.code}") from None
             except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
-                if not post and attempt < 3:
+                refused = "Tunnel connection failed" in str(e)  # 프록시의 거절은 다시 해도 같다
+                if repeatable and not refused and attempt < 3:
                     time.sleep(3)
                     continue
-                raise SlackError(f"{method}: {type(e).__name__}") from None
-        raise SlackError(f"{method}: 재시도 한도 초과")
+                hint = f" — {DOMAIN_HINT}" if not self._token and isinstance(e, urllib.error.URLError) else ""
+                raise SlackError(f"{label}: {type(e).__name__}{hint}") from None
+        raise SlackError(f"{label}: 재시도 한도 초과")
+
+    def _auth(self):
+        return {"Authorization": f"Bearer {self._token}"} if self._token else {}
 
     def _once(self, method, params, post, form):
         url = f"https://slack.com/api/{method}"
-        headers = {"Authorization": f"Bearer {self._token}"}
+        headers = self._auth()
         if post:
             data = json.dumps(params).encode("utf-8")
             headers["Content-Type"] = "application/json; charset=utf-8"
@@ -202,21 +228,35 @@ class Slack:
         with self._opener.open(req, timeout=30) as res:
             body = json.loads(res.read().decode("utf-8"))
         if not body.get("ok"):
-            raise SlackError(f"{method}: {body.get('error', 'unknown_error')}")
+            error = body.get("error", "unknown_error")
+            if not self._token and error in ("not_authed", "invalid_auth"):
+                die(f"{method}: {error} — {SECRET_HINT}.", EXIT_CONFIG)
+            raise SlackError(f"{method}: {error}")
         return body
 
     def put(self, url, data):
         """files.getUploadURLExternal 이 준 주소로 파일 내용을 보낸다. 토큰은 싣지 않는다."""
-        if not url.startswith("https://files.slack.com/"):
+        if not url.startswith(FILES_HOST):
             raise SlackError("upload: 뜻밖의 올리기 주소")
         req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/octet-stream"})
-        try:
+
+        def send():
             with self._opener.open(req, timeout=60):
                 pass
-        except urllib.error.HTTPError as e:
-            raise SlackError(f"upload: HTTP {e.code}") from None
-        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
-            raise SlackError(f"upload: {type(e).__name__}") from None
+
+        self._retry("upload", send, repeatable=False)
+
+    def download(self, url):
+        """Slack 이 가진 파일의 내용을 받는다. 권한이 없으면 Slack 은 오류 대신 로그인 페이지로 보낸다."""
+        if not url.startswith(FILES_HOST):
+            raise SlackError("download: 뜻밖의 파일 주소")
+        req = urllib.request.Request(url, headers=self._auth())
+
+        def fetch():
+            with self._opener.open(req, timeout=60) as res:
+                return res.read()
+
+        return self._retry("download", fetch, repeatable=True)
 
 
 # ---- 명령 ----------------------------------------------------------------
@@ -340,7 +380,8 @@ def metric_text(m):
 
 CARD_CSS = """
 *{box-sizing:border-box;margin:0;padding:0}
-body{width:480px;background:#fff;color:#1c2024;font:15px/1.45 "Pretendard","Apple SD Gothic Neo",system-ui,sans-serif;
+body{width:480px;background:#fff;color:#1c2024;font:15px/1.45 "Pretendard","Apple SD Gothic Neo","Noto Sans CJK KR","Noto Sans KR",
+  system-ui,sans-serif,"Noto Color Emoji";
   word-break:keep-all;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
 .card{padding:26px 24px 24px;background:#fff}
 .bad{--tint:#fef3f2;--ink:#d92d20;--fill:#f04438}
@@ -441,7 +482,7 @@ def find_browser():
     env = os.environ.get("SELLER_REVIEW_BROWSER")
     if env is not None:  # 빈 값이면 이미지 카드를 끈다
         return env if env and os.access(env, os.X_OK) else None
-    for path in BROWSERS:
+    for path in (os.environ.get("CHROME_PATH") or "", *BROWSERS):
         if os.access(path, os.X_OK):
             return path
     for name in ("google-chrome", "chromium", "chromium-browser"):
@@ -457,6 +498,7 @@ def draw(report):
     if not browser:
         print("seller-review: Chrome 계열 브라우저가 없어 글 카드로 올립니다", file=sys.stderr)
         return None
+    root_flags = ["--no-sandbox"] if os.geteuid() == 0 else []  # Chrome 은 root 로 샌드박스를 켜지 못한다
     cards = [hero_html(report)] + [action_html(n, a) for n, a in enumerate(report.get("조치") or [], 1)]
     try:
         with tempfile.TemporaryDirectory(prefix="seller-review-") as tmp:
@@ -465,7 +507,7 @@ def draw(report):
                 page.write_text(f'<!doctype html><meta charset="utf-8"><style>{CARD_CSS}</style>{body}', encoding="utf-8")
                 return subprocess.run(
                     [browser, "--headless", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--disable-extensions",
-                     "--disable-background-networking", f"--user-data-dir={tmp}/profile-{tag}", *flags, page.as_uri()],
+                     "--disable-background-networking", f"--user-data-dir={tmp}/profile-{tag}", *root_flags, *flags, page.as_uri()],
                     capture_output=True, timeout=60, check=True).stdout
 
             # 카드마다 높이가 달라 먼저 잰다 — 창 크기가 곧 그림 크기다
@@ -490,17 +532,25 @@ def draw(report):
         return None
 
 
+def upload_file(slack, name, data, **share):
+    """파일 하나를 올려 파일 ID 를 돌려준다. share(channel_id · thread_ts)를 주면 그 스레드에 공유한다."""
+    try:
+        ticket = slack.call("files.getUploadURLExternal", {"filename": name, "length": len(data)}, form=True)
+        slack.put(ticket["upload_url"], data)
+        slack.call("files.completeUploadExternal",
+                   {"files": [{"id": ticket["file_id"], "title": name}], **share}, post=True)
+        return ticket["file_id"]
+    except KeyError as e:
+        raise SlackError(f"upload: 응답에 {e} 가 없습니다") from None
+
+
 def upload(slack, pngs, date):
     """PNG 를 Slack 파일로 올려 파일 ID 목록을 돌려준다. 채널에 공유하지 않는다 — 글의 이미지 블록이 가리킨다."""
     ids = []
     try:
         for i, png in enumerate(pngs):
-            name = f"weekly-review-{date}-{i}.png"
-            ticket = slack.call("files.getUploadURLExternal", {"filename": name, "length": len(png)}, form=True)
-            slack.put(ticket["upload_url"], png)
-            slack.call("files.completeUploadExternal", {"files": [{"id": ticket["file_id"], "title": name}]}, post=True)
-            ids.append(ticket["file_id"])
-    except (SlackError, KeyError) as e:
+            ids.append(upload_file(slack, f"weekly-review-{date}-{i}.png", png))
+    except SlackError as e:
         hint = " — 봇에 files:write 권한을 더하면 이미지 카드로 올라갑니다" if "missing_scope" in str(e) else ""
         print(f"seller-review: 이미지를 올리지 못해 글 카드로 올립니다({e}){hint}", file=sys.stderr)
         return None
@@ -697,34 +747,66 @@ def cmd_save(args):
         record = json.loads(sys.stdin.read())
     except ValueError as e:
         die(f"stdin 이 JSON 이 아닙니다: {e}", EXIT_USAGE)
-    os.makedirs(HOME, mode=0o700, exist_ok=True)
-    path = os.path.join(RECORDS, f"{args.date}.json")
-    write_atomic(path, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
-    print(f"saved={path}")
+    if not THREAD_TS_RE.fullmatch(args.thread):
+        die("--thread 는 post 가 준 ts(예: 1700000000.123456)여야 합니다.", EXIT_USAGE)
+    cid = channel_id()
+    data = (json.dumps(record, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    try:
+        file_id = upload_file(Slack(load_token()), f"weekly-review-{args.date}.json", data,
+                              channel_id=cid, thread_ts=args.thread)
+    except SlackError as e:
+        hint = " — 봇에 files:write 권한을 더하세요." if "missing_scope" in str(e) else ""
+        die(f"기록 저장 실패: {e}{hint}", EXIT_API)
+    print(f"saved={file_id}")
+
+
+def latest_record(slack, cid, before):
+    """채널의 파일 중 이 봇이 올린 회의 기록에서 before 보다 앞선 가장 최근 것. 같은 날짜가 여럿이면 나중에 올린 것."""
+    me = slack.call("auth.test", {})["user_id"]  # 이름만 같은 남의 파일을 기록으로 읽지 않는다
+    found, page, pages = [], 1, 1
+    while page <= pages:
+        body = slack.call("files.list", {"channel": cid, "count": 200, "page": page})
+        for f in body.get("files", []):
+            name = RECORD_NAME_RE.fullmatch(f.get("name") or "")
+            if name and f.get("user") == me and valid_date(name[1]) and name[1] < before:
+                found.append((name[1], f.get("created") or 0, f))
+        pages = (body.get("paging") or {}).get("pages") or 1
+        page += 1
+    return max(found, key=lambda x: x[:2])[2] if found else None
 
 
 def cmd_prev(args):
     before = args.before or datetime.date.today().isoformat()
     if not valid_date(before):
         die("--before 는 실제로 있는 날짜(YYYY-MM-DD)여야 합니다.", EXIT_USAGE)
+    cid = channel_id()
+    slack = Slack(load_token())
     try:
-        names = sorted(n[:-5] for n in os.listdir(RECORDS) if n.endswith(".json") and valid_date(n[:-5]))
-    except FileNotFoundError:
-        names = []
-    names = [n for n in names if n < before]
-    if not names:
-        print("none")
-        return
-    path = os.path.join(RECORDS, f"{names[-1]}.json")
-    try:
-        with open(path, encoding="utf-8") as f:
-            sys.stdout.write(f.read())
-    except (OSError, UnicodeDecodeError) as e:
-        die(f"기록을 읽지 못했습니다({path}): {type(e).__name__}", EXIT_CONFIG)
+        record = latest_record(slack, cid, before)
+        if not record:
+            print("none")
+            return
+        text = slack.download(record.get("url_private") or "").decode("utf-8")
+        json.loads(text)
+    except SlackError as e:
+        # 권한 없는 받기는 로그인 페이지로 가는 302 로 온다
+        denied = "missing_scope" in str(e) or "download: HTTP 30" in str(e)
+        hint = (" — 봇에 files:read 권한을 더하세요(클라우드면 network secret 의 허용 사이트에 *.slack.com 이 있는지도 보세요)."
+                if denied else "")
+        die(f"지난 기록을 읽지 못했습니다: {e}{hint}", EXIT_API)
+    except ValueError:  # JSON · UTF-8 이 아님
+        die("지난 기록을 읽지 못했습니다: 받은 내용이 JSON 이 아닙니다(로그인 페이지일 수 있습니다) — "
+            "봇의 files:read 권한을 확인하세요.", EXIT_API)
+    sys.stdout.write(text)
 
 
 def main():
-    p = argparse.ArgumentParser(prog="seller-review", description=__doc__,
+    class Parser(argparse.ArgumentParser):
+        def error(self, message):  # argparse 기본은 종료 코드 2 — 사용법 오류는 64 로 맞춘다
+            self.print_usage(sys.stderr)
+            die(f"{self.prog}: {message}", EXIT_USAGE)
+
+    p = Parser(prog="seller-review", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("channel")
@@ -734,6 +816,7 @@ def main():
     r.add_argument("--images", metavar="DIR")
     s = sub.add_parser("save")
     s.add_argument("date")
+    s.add_argument("--thread", metavar="TS", required=True)
     v = sub.add_parser("prev")
     v.add_argument("--before")
     args = p.parse_args()
