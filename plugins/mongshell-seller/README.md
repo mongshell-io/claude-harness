@@ -94,9 +94,9 @@ weekly-review ───┼─ stock-analyst ───┼──▶ claim-verifier
 | setup script | 아래 한 줄 |
 
 ```bash
-apt-get install -y fonts-noto-cjk fonts-noto-color-emoji || true
+(apt-get update && apt-get install -y fonts-noto-cjk fonts-noto-color-emoji) || true
 ```
 
 - 토큰은 프록시가 Slack 요청에 붙인다 — 스크립트는 macOS 가 아니면 `Authorization` 헤더 없이 보낸다. 봇 토큰을 환경 변수에 넣지 않는다(환경 사용자 모두에게 보이고, 스크립트도 읽지 않는다).
 - setup script 는 한글 · 이모지 글꼴을 깐다. 글꼴이 없으면 이미지 카드의 한글이 깨질 수 있다.
-- 종료 코드 4 와 `not_authed` · `invalid_auth` 는 network secret 이, 네트워크 오류(`URLError`)는 허용 도메인이 빠졌거나 틀렸다는 신호다.
+- `not_authed` · `invalid_auth`(종료 코드 4)는 network secret 이, 네트워크 오류(`URLError`)는 허용 도메인이 빠졌거나 틀렸다는 신호다.

@@ -801,7 +801,12 @@ def cmd_prev(args):
 
 
 def main():
-    p = argparse.ArgumentParser(prog="seller-review", description=__doc__,
+    class Parser(argparse.ArgumentParser):
+        def error(self, message):  # argparse 기본은 종료 코드 2 — 사용법 오류는 64 로 맞춘다
+            self.print_usage(sys.stderr)
+            die(f"{self.prog}: {message}", EXIT_USAGE)
+
+    p = Parser(prog="seller-review", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("channel")
