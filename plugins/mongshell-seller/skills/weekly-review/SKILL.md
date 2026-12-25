@@ -29,6 +29,8 @@ argument-hint: "[dry-run]"
   ${CLAUDE_PLUGIN_ROOT}/scripts/seller-review prev
   ```
 
+  이 명령이 실패하면(종료 코드 3 · 4) 회의를 열지 않습니다 — 지난 조치를 추적하지 못한 채 진행하면 안 됩니다. 오류 문구를 화면에 보이고 끝냅니다.
+
   `none` 이면 첫 회의입니다 — 지난 조치 추적을 건너뜁니다.
 
 ### 2. 분석 (동시에)
