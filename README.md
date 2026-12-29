@@ -13,6 +13,8 @@ mongshell-io 저장소들이 같이 쓰는 Claude Code 하네스의 단일 원�
 | 공용 검사 `@mongshell/checks` | [checks/](checks/) | 앱 `devDependencies` 의 git 의존성 | 앱이 lockfile 의 커밋 SHA 를 올릴 때 ([checks/README.md](checks/README.md) 「설치」) |
 | 복사해 쓰는 정본 — 루트 `CLAUDE.md` 코어 블록 · 저장소 설정 템플릿 · references 문서가 「그대로 둔다」 고 정한 것(automerge · railway-approve 호출 파일 전문 · 러너 설명 주석 · biome/tsconfig 공통 값) | [references/](plugins/mongshell-dev/references/) · [templates/](plugins/mongshell-dev/templates/) | 앱 저장소에 복사 | 수동 — 저장소마다 반영 PR(워크플로 파일은 그 저장소에서 사람이 머지). 코어 블록은 `/qa` 가 마커(`harness-core`) 낡음을 알림 |
 
+클라우드 예약 작업이 읽는 지시문은 [routines/](routines/) 에 있습니다. 내보내는 것이 아니라 예약 작업이 실행될 때마다 `main` 의 것을 읽습니다 — 머지하면 다음 실행부터 바뀝니다.
+
 하네스는 **플러그인으로만** 배포합니다. 소비 프로젝트에 스킬·에이전트 사본을 두지 않습니다.
 
 ## 설치 (플러그인)
