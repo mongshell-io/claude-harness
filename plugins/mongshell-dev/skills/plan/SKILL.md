@@ -2,14 +2,14 @@
 name: plan
 description: >-
   milestone 단위 multi-issue 사이클의 오케스트레이션 진입점.
-  의존성 그래프 + 라운드 계획을 산출하고 계획 confirm 1회 후 developer → 변경 도메인의 reviewer(들) 자동 검토 루프 (P0 · P1 0건까지, 최대 3회 iteration) 로 진행.
+  의존성 그래프 + 라운드 계획을 산출하고 계획을 보여 준 뒤 기다리지 않고 developer → 변경 도메인의 reviewer(들) 자동 검토 루프 (P0 · P1 0건까지, 최대 3회 iteration) 로 진행.
   트리거 — "/plan", "사이클 계획", "next version".
 argument-hint: "[milestone]"
 ---
 
 # /plan
 
-milestone 단위 multi-issue 사이클의 오케스트레이션 진입점. `gh issue view` 로 대상 이슈를 수집하고 의존성 그래프 + 라운드 계획을 산출한다. 계획 confirm 1회를 거친 뒤 라운드별로 `developer` → 변경 도메인의 reviewer(들) 자동 검토 루프 (P0 · P1 0건 도달까지, 최대 3회 iteration) 를 진행하고, 사이클 종료 후 `/qa --branch` 종합 검증을 안내한다.
+milestone 단위 multi-issue 사이클의 오케스트레이션 진입점. `gh issue view` 로 대상 이슈를 수집하고 의존성 그래프 + 라운드 계획을 산출한다. 계획을 보여 준 뒤 승인을 기다리지 않고 라운드별로 `developer` → 변경 도메인의 reviewer(들) 자동 검토 루프 (P0 · P1 0건 도달까지, 최대 3회 iteration) 를 진행하고, 사이클 종료 후 `/qa --branch` 종합 검증을 안내한다.
 
 > **컨텍스트가 압축된 뒤 이어 갈 때** — 압축 뒤에는 이 본문의 앞부분만 컨텍스트에 다시 붙는다. 사이클 중간에 압축을 거쳤으면 `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md` 와 상태 파일(`/tmp/plan-<저장소 폴더명>-state.md` — Step 3 이 만든다)을 다시 읽고, 기록의 마지막 줄 다음부터 이어 간다. 지금이 몇 번째 라운드 · iteration 인지는 기억이 아니라 상태 파일로 센다.
 
@@ -27,9 +27,9 @@ milestone 단위 multi-issue 사이클의 오케스트레이션 진입점. `gh i
 - `gh auth status` 로 인증 상태 확인. 미인증이면 `gh auth login` 안내 후 stop.
 - 인자 파싱:
   - `/plan <milestone>` → milestone 직접 지정, Step 1 로 진행
-  - `/plan` (인자 없음) → `gh api repos/{owner}/{repo}/milestones --jq '.[] | {number, title}'` 로 open 마일스톤을 직접 조회한다 (이슈 경유 역산은 limit 절단·빈 마일스톤 미검출·closed 혼입이 있어 금지). 가장 낮은 번호(가장 가까운 milestone)를 제안하고 **사용자 confirm** 대기. 확인되면 Step 1 진행.
+  - `/plan` (인자 없음) → `gh api repos/{owner}/{repo}/milestones --jq '.[] | {number, title}'` 로 open 마일스톤을 직접 조회한다 (이슈 경유 역산은 limit 절단·빈 마일스톤 미검출·closed 혼입이 있어 금지). 하나면 그것으로 진행한다. 여럿이면 어느 것을 먼저 할지는 사용자의 우선순위 판단이므로 목록과 추천 하나를 내고 고르게 한다.
   - milestone 자체가 없으면 `gh issue list --label next` 결과를 후보로 제시하고 "milestone 부여 여부는 사용자 결정입니다" 안내 후 stop. `/plan` 은 milestone 기반으로만 사이클을 운영한다.
-- 마일스톤 브랜치 안내: 사이클 시작 시 `cycle/<slug>` 브랜치를 생성/체크아웃하도록 권고. 이미 다른 브랜치에 있어도 강제 X — "현재 브랜치: `<name>`. 사이클 브랜치 컨벤션 `cycle/<slug>` 권장. 그대로 진행할까요?" 형식으로 안내만.
+- 마일스톤 브랜치: 기본 브랜치에 있으면 `cycle/<slug>` 브랜치를 만들어 옮긴다. 이미 다른 작업 브랜치면 그대로 쓰고 브랜치 이름만 알린다 — 묻지 않는다.
 
 ### Step 1: 대상 이슈 수집
 
@@ -55,7 +55,7 @@ gh issue list --milestone "<milestone>" --state open --json number,title,body,la
 
 - 의존성 없는 이슈는 같은 라운드에 묶어 병렬 위임 가능
 - 의존 이슈는 선행 라운드 완료 후 다음 라운드로 배치
-- 설계 결정이 필요한 이슈는 "Step 0: 설계 자문(architect 에이전트) 권고" 를 해당 이슈 라운드 앞에 명시한다 (자동 호출 X — 사용자 결정)
+- 설계 결정이 필요한 이슈는 "Step 0: 설계 자문(architect 에이전트) 권고" 를 해당 이슈 라운드 앞에 명시하고, 그 라운드를 시작하기 전에 호출한다. 권고에 사용자가 골라야 하는 갈래가 있을 때만 묻는다
 
 **검증 방법 컬럼** (빈 칸 금지)
 
@@ -64,9 +64,9 @@ gh issue list --milestone "<milestone>" --state open --json number,title,body,la
 - `E2E` 는 UI layer 변경 이슈에만 표시
 - `E2E` 표시 이슈는 사이클 끝 `/qa --branch` 의 browser 검증(Preview MCP)으로 수행
 
-### Step 3: 계획 미리보기 + 사용자 confirm
+### Step 3: 계획 출력 + 바로 착수
 
-다음 형식으로 계획서를 출력하고 **사용자 confirm** 을 대기한다.
+다음 형식으로 계획서를 출력하고, **승인을 기다리지 않고 같은 턴에 Step 4 로 넘어간다**. 멈추는 경우는 계획서 아래 「착수 전에 멈추는 경우」 뿐이다.
 
 ```markdown
 ## <milestone> 사이클 계획
@@ -99,14 +99,20 @@ gh issue list --milestone "<milestone>" --state open --json number,title,body,la
 - 라운드 3회 소진 후 P0 · P1 잔여 → 묻지 않고 Round N+1 추가 (Round N+1 도 3회 소진하면 그때 stop + 보고)
 - P1 → 같은 라운드에서 처리 (P0 와 같은 루프, 3회 상한 공유). P2 → 고치지 않는다 (qa 「P2 처리」).
 
----
+### 시작할 때 필요한 것
 
-이대로 진행할까요? (수정 사항이 있으면 알려주세요)
+- <사용자만 할 수 있는 로그인 · 키 · 외부 승인을 이슈 전체에서 모아 한 번에. 없으면 "없음">
 ```
 
-- "응 / ok / 진행" → 확정된 계획서를 상태 파일에 적고 Step 4
-- 수정 요청 → 반영 후 계획서 재출력 + 재확인
-- "아니 / 취소" → 스킬 종료
+- 계획서를 상태 파일에 적고 Step 4 로 넘어간다.
+- 「시작할 때 필요한 것」 이 있으면 한 번에 요청하고, 그것이 없어도 되는 이슈부터 진행한다. 사이클 도중에 하나씩 나눠 요청하지 않는다.
+- 진행 중에 사용자가 계획을 고치면 남은 라운드에 반영하고 상태 파일을 고친다.
+
+**착수 전에 멈추는 경우** — 아래에 해당하는 이슈만 묻고, 걸리지 않는 이슈는 먼저 진행한다.
+
+- 사용자가 계획만 달라고 했다 (이때는 전체를 멈춘다)
+- 여러 갈래 중 하나를 골라야 하는 제품 · 설계 판단이 이슈 본문과 권위 문서로 풀리지 않는다
+- 운영 DB 쓰기 · 데이터 삭제 · 기존 작업 폐기처럼 되돌리기 어려운 일이 들어 있다
 
 **상태 파일** — 계획과 진행 상태를 저장소 밖 임시 파일 하나에 둔다. 사이클은 길어서 도중에 컨텍스트가 압축될 수 있고, 그때 남는 것이 이 파일이다.
 
@@ -114,7 +120,7 @@ gh issue list --milestone "<milestone>" --state open --json number,title,body,la
 # PLAN_TMP: repo 루트명 유도 — 동시 세션·타 repo 충돌 방지 (qa 의 QA_TMP 와 동일 사고 클래스 방어)
 PLAN_TMP="/tmp/plan-$(basename "$(git rev-parse --show-toplevel)")"
 cat > "$PLAN_TMP-state.md" <<'EOF'
-<확정된 계획서 전문 — milestone · 작업 브랜치 · 의존성 그래프 · 라운드 표>
+<계획서 전문 — milestone · 작업 브랜치 · 의존성 그래프 · 라운드 표>
 
 ## 진행 기록
 EOF
@@ -128,7 +134,7 @@ EOF
 
 ### Step 4: 라운드 안 자동 검토 루프 (Iteration 1..N, 최대 3회)
 
-**사용자 "진행" 신호(Step 3)를 받은 후에만** 라운드 위임을 시작한다. 그 뒤로는 **라운드 사이에 멈추지 않는다** — 라운드 시작·루프 종료·라운드 종료 보고·다음 라운드 착수까지 추가 confirm 없이 자동 진행한다. 라운드 시작 때는 다음 한 줄만 출력하고 바로 위임한다:
+계획서를 출력하고 상태 파일에 적었으면 바로 라운드 위임을 시작한다. **라운드 사이에 멈추지 않는다** — 라운드 시작·루프 종료·라운드 종료 보고·다음 라운드 착수까지 묻지 않고 진행한다. 라운드 시작 때는 다음 한 줄만 출력하고 바로 위임한다:
 
 ```markdown
 ## Round N 시작 — 위임 대상: #N (제목), #P (제목)
@@ -294,11 +300,11 @@ wait
 
 ## 제약 / non_goals
 
-- **confirm 은 계획(Step 3) 1회뿐** — 그 뒤 라운드 시작·종료·다음 라운드 착수는 자동 진행한다. 멈추는 건 사용자만 줄 수 있는 입력이 필요할 때뿐.
+- **승인 대기 없음** — 계획서는 알리려고 출력하는 것이지 승인을 받으려는 것이 아니다. 멈추는 것은 Step 3 「착수 전에 멈추는 경우」 와 사용자만 줄 수 있는 입력이 필요할 때뿐.
 - **라운드당 최대 3회 iteration** — developer + 자동 리뷰가 한 iteration. 종료 조건은 P0 · P1 0건 (정상) 또는 3회 소진 (강제). 자동 루프는 **P0·P1 해결을 시도**하고, P2 는 qa 규칙대로 처리한다. 3회 후에도 남으면 자동으로 Round N+1 을 추가한다.
 - **`docs/` 파일 편집 X** — `/plan` 범위 외.
 - **새 GitHub Issue 생성 X** — `/create-issue` 권위. Pre-existing 은 `/create-issue` 를 묻지 않고 호출해 등록한다 (P2 는 이슈로도 등록하지 않는다 — qa 「P2 처리」).
-- **설계 결정 X** — architect 에이전트에 위임. `/plan` 은 architect 호출을 "권고"만 한다.
+- **설계 결정 X** — architect 에이전트에 위임. `/plan` 은 호출 시점만 정한다 (Step 2).
 - **코드 직접 편집 X** — `developer` 서브에이전트 위임만. 메인 세션 = 오케스트레이터 원칙 (CLAUDE.md).
 - **PR 생성 X** — `/pr` 권위.
 - **릴리스 X** — `/release` 권위.

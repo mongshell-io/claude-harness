@@ -30,7 +30,7 @@ argument-hint: "[--branch] [--build] [--security] [--skip-code-review]"
 | 시점 | 라운드 단위 (자동, Iteration 1..3 루프 — P0 · P1 0건까지) | 작업 마무리 / 사이클 종료 (사용자 명시 호출) |
 | RANGE | 해당 라운드의 좁은 diff | 누적 변경 (기본 / `--branch`) |
 | 검증 수행 | 검증 명령(bash) + 라우팅 매칭 reviewer (`security-reviewer` 제외) | Step 1 조건표 (RANGE·opt-in 반영) |
-| browser 검증 | **미포함** (라운드 루프 전용 아님 — 사이클 게이트 전용) | `--branch` + UI 변경 시만 (Preview MCP 기반, opt-in 없음) |
+| browser 검증 | **미포함** (라운드 루프 전용 아님 — 사이클 게이트 전용) | `--branch` + UI 변경 또는 핵심 흐름 소스 변경 시만 (Preview MCP 기반, opt-in 없음) |
 | 고유 가치 | cross-issue 패턴 / 결합 직후 결함 | 라운드 간 결합 결함 + 문서·하네스 정합성 + 실 브라우저 smoke |
 
 `security-reviewer` = `/qa` 단독 호출 대상 (`/plan` 루프 안 자동 호출 X).
@@ -107,11 +107,12 @@ git diff $RANGE --name-only | grep -E '<ui-path-pattern>' > "$QA_TMP/ui-changed.
 | **harness-core 마커 정합** | **루트 `CLAUDE.md` 에 마커 존재 시 항상** (변경 여부 무관) | **동일** | — | <!-- 정본이 바뀌면 내 diff 와 무관하게 낡는다 -->
 | code-reviewer | 코드 파일 변경 있음 + `--skip-code-review` 미지정 | 코드 파일 변경 있음 + `--skip-code-review` 미지정 | — |
 | security-reviewer | **제외** | 코드 파일 변경 있음 | `--security` 지정 시 |
-| **browser** | **제외** | **UI 변경 있을 때만** | 없음 (`--branch` 전용) |
+| **browser** | **제외** | **UI 변경 또는 핵심 흐름 소스 변경이 있을 때만** | 없음 (`--branch` 전용) |
 | doc-reviewer | `$QA_TMP/doc-domain.txt` 비어있지 않음 | 동일 | — |
 | harness-reviewer | `$QA_TMP/harness-domain.txt` 비어있지 않음 | 동일 | — |
 
 - **정적 검사 전수의 조건**: 프로젝트가 CI 에서 전수로 돌리는 정적 검사 명령(`<static-check-cmd>`)을 두었으면 변경이 있는 한 항상 실행한다 — 문서만 바뀐 변경에서도 돈다(프로젝트 정적 검사가 문서도 대상으로 삼을 수 있어서). 명령의 권위는 프로젝트의 `docs/development.md` 이고, 명령이 없으면 스킵한다.
+- **핵심 흐름 소스 변경 여부**: 변경 파일이 `.claude/browser-scenarios.md` 「핵심 흐름」 표의 「소스」 칸에 걸리면 해당한다. 화면 파일이 아니어도(라우트 · 서비스 · DB 접근) 센다 — 저장이 깨지는 결함은 주로 화면 밖에서 생긴다. 그 표가 없으면 UI 변경만으로 판정한다.
 - **DB schema 경로 변경 여부**: 변경 파일 목록에 DB schema 경로(권위: DB 영역 CLAUDE.md — 구체 경로 패턴은 해당 문서 참조)가 포함되면 schema 정합성 검사를 실행 목록에 추가한다. schema 정합성은 (a) 마이그레이션 dirty + (b) ERD 산출물 staleness 두 검사를 함께 수행한다 (구체 명령·경로 권위: 동일 CLAUDE.md).
 - **harness-core 마커 정합의 조건**: 루트 `CLAUDE.md` 에 `harness-core` 마커가 있으면 실행한다 — 이번 diff 와 무관하다. 낡음은 내 변경이 아니라 정본(`${CLAUDE_PLUGIN_ROOT}/references/claude-md-core.md`) 갱신으로 발생하기 때문이다. 마커가 없는 프로젝트(코어 블록 미삽입)는 스킵된다.
 
@@ -184,9 +185,9 @@ Step 1 확정 검증 목록에 든 reviewer 를 Step 3a 의 bash 와 **같은 �
 - reviewer 는 bash 검증 결과와 무관하게 리뷰만 한다 — bash 결과(typecheck/test/lint/정적 검사 전수/build)는 Step 4 에서 합산한다. 도메인 컨텍스트(영역별 `CLAUDE.md` · Decision · 권위 문서 풀)는 각 reviewer 가 스스로 싣고, 출력의 공통 분류 등급 레이블을 그대로 쓴다.
 - reviewer 는 백그라운드로 떠서 호출이 곧바로 돌아온다. **호출한 reviewer 의 완료 알림이 전부 온 뒤에** Step 4 로 간다 — 알림 전에 결과를 추정해 적지 않는다. 기다리는 동안 메인 세션은 Step 3c 를 진행한다.
 
-**Step 3c: browser 검증 (`--branch` + UI 변경 조건일 때만)**
+**Step 3c: browser 검증 (`--branch` + Step 1 조건일 때만)**
 
-Step 1 의 UI 변경 판정에서 UI 변경이 확인됐고 `--branch` 인 경우에만 실행한다. `.claude/browser-scenarios.md` 가 없으면 앱을 띄우지 않고 건너뛴다 — 리포트에 「권위 문서 부재 — skip: `.claude/browser-scenarios.md`」 를 적는다.
+`--branch` 이고 Step 1 에서 UI 변경 또는 핵심 흐름 소스 변경이 확인된 경우에만 실행한다. UI 변경이 없고 핵심 흐름 소스만 바뀌었으면 아래 1 · 2 · 5 만 한다. `.claude/browser-scenarios.md` 가 없으면 앱을 띄우지 않고 건너뛴다 — 리포트에 「권위 문서 부재 — skip: `.claude/browser-scenarios.md`」 를 적는다.
 
 메인 세션이 `preview_*` 도구를 순차 호출한다. 구체 진입 절차·라우트·점검 항목은 `.claude/browser-scenarios.md` 참조로 위임 (본문에 프로젝트 종속값 미기재).
 
@@ -195,10 +196,12 @@ Step 1 의 UI 변경 판정에서 UI 변경이 확인됐고 `--branch` 인 경�
 2. `browser-scenarios.md` 의 **고정 진입 절차**대로 로그인 완료.
 3. Tier 1 화면 목록을 순서대로 점검 (경로 이동 → 화면 렌더 확인 → console/network 확인).
 4. Tier 2 화면 중 이번 diff 가 해당 소스 경로를 건드린 것만 추가 점검.
-5. 모바일 스모크 점검 (`browser-scenarios.md` 의 "모바일 스모크" 섹션 — Tier 1 점검에 이어 수행).
+5. 핵심 흐름 — `browser-scenarios.md` 「핵심 흐름」 표에서 「소스」 칸이 이번 diff 에 걸린 행만, 적힌 단계를 끝까지 밟는다. 저장한 값은 화면 메시지가 아니라 **새로고침한 뒤 다시 읽은 값**으로 확인하고, 끝나면 원래 값으로 되돌린다. 로컬 DB 에서만 하고, 외부 서비스로 실제로 보내는 버튼은 누르지 않는다(미리보기까지). 표가 없으면 건너뛰고 리포트에 적는다.
+6. 모바일 스모크 점검 (`browser-scenarios.md` 의 "모바일 스모크" 섹션).
 
 **각 화면 점검 결과 형식 (Step 4 로 넘길 때):**
 - 화면당 ✅/❌ 1줄 (예: `✅ /products — 렌더 정상`, `❌ /settings — console error 발생`)
+- 핵심 흐름은 흐름당 1줄 (예: `✅ 흐름 F1 상품명 수정 — 새로고침 뒤 유지, 원복 완료`, `❌ 흐름 F1 — 저장 성공 메시지 뒤 옛 값으로 돌아감`)
 - console error 발생 시 메시지 1건만 인용 (전체 스택 트레이스 X)
 
 **`preview_start` 실패 시 (포트 점유 등):**
@@ -219,7 +222,7 @@ Step 1 의 UI 변경 판정에서 UI 변경이 확인됐고 `--branch` 인 경�
 | harness-core 마커 정합 | — | `$QA_TMP/harness-core.txt` 가 비어있지 않음 (정본 블록 재복사 필요 — 자리표시 · 사람이 머지 · High 경로 나열은 프로젝트 값 유지) | — |
 | code-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
 | security-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
-| browser | console error 또는 보호 라우트 미렌더 → P0 | 비핵심 network failed → P1 | 화면을 쓰는 데 지장이 있는 시각 이상(겹침 · 잘림 · 안 보이는 버튼) → P1 / 그 밖의 시각 이상(주관) → P2 |
+| browser | console error 또는 보호 라우트 미렌더 · 핵심 흐름이 끝까지 가지 않음 · 저장한 값이 새로고침 뒤 다름 → P0 | 비핵심 network failed → P1 | 화면을 쓰는 데 지장이 있는 시각 이상(겹침 · 잘림 · 안 보이는 버튼) → P1 / 그 밖의 시각 이상(주관) → P2 |
 | doc-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
 | harness-reviewer | P0 그대로 | P1 그대로 | P2 그대로 |
 
@@ -275,7 +278,7 @@ c건 (code-reviewer 2 · doc-reviewer 1) — 목록은 싣지 않는다 (「P2 �
 - 빌드: ✅ Passed / ❌ Failed (`--branch` 또는 `--build` 시) / ⏭️ 단발 기본 — 스킵
 - schema 정합성 (마이그레이션 + ERD 산출물): ✅ Passed / ❌ Failed / ⏭️ DB schema 경로 변경 없음 — 스킵
 - harness-core 마커: ✅ 정본과 같음 / ⚠️ 낡음 (`루트 CLAUDE.md = … / 정본 = …`) / ⏭️ 마커 없음 — 스킵
-- browser 검증: ✅ 완료 (`--branch` + UI 변경) / ⏭️ 단발 기본 — 스킵 / ⏭️ UI 변경 없음 — 스킵 / ⏭️ browser-scenarios.md 없음 — 스킵 / ⏭️ preview_start 실패 — 스킵
+- browser 검증: ✅ 완료 (`--branch` + UI 변경 또는 핵심 흐름 소스 변경 — 핵심 흐름 F1 · F3 / 걸린 흐름 없음 / 표 없음) / ⏭️ 단발 기본 — 스킵 / ⏭️ UI · 핵심 흐름 소스 변경 없음 — 스킵 / ⏭️ browser-scenarios.md 없음 — 스킵 / ⏭️ preview_start 실패 — 스킵
 - `code-reviewer`: ✅ 완료 / ⏭️ `--skip-code-review` 사용자 명시 스킵
 - REVIEW.md 트리거: R2 · R5 / 없음 / 해당 없음 (파일 없음) / 해당 없음 (origin/main ref 없음) / ⏭️ code-reviewer 미호출 — 스킵 (code-reviewer 결과 그대로, fetch 실패 문구가 있으면 덧붙임 — `references/review-checklist.md`)
 - `security-reviewer`: ✅ 완료 / ⏭️ 단발 기본 — 스킵 / ⏭️ 코드 변경 없음 — 스킵
