@@ -25,7 +25,7 @@ effort: high
 - `docs/PHILOSOPHY.md` — 프로덕트 철학 (In Scope / Out of Scope / Design Principles). 새 기능·도메인·결정 시 정합성 1차 검토 기준.
 - `docs/architecture.md` — 시스템 아키텍처 명세 (Tech Stack / Data Flow / Auth / Infrastructure)
 - `docs/architecture-decisions/` — Decisions (Decision 하나가 파일 하나. 제목 목록: `grep -Hm1 '^# Decision' docs/architecture-decisions/[0-9]*.md`)
-- backlog: `gh issue list --label next`, 의도적 미구현: `docs/PHILOSOPHY.md` Out of Scope
+- backlog: `gh issue list --label next` (GraphQL 403 으로 거부되면 `${CLAUDE_PLUGIN_ROOT}/references/github-rest.md` 의 REST 호출), 의도적 미구현: `docs/PHILOSOPHY.md` Out of Scope
 - **1인 운영 전제** — 단순성 우선 / 운영 부담 최소화. 옵션 도출·EVALUATE·RISK 의 복잡도·운영 부담 판단축. 팀 협업 본질 패턴은 디스카운트.
 
 > 현재 버전 확인: `git describe --tags --abbrev=0` / 최근 릴리스: `gh release list`

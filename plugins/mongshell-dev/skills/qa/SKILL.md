@@ -205,6 +205,7 @@ Step 1 확정 검증 목록에 든 reviewer 를 Step 3a 의 bash 와 **같은 �
 - console error 발생 시 메시지 1건만 인용 (전체 스택 트레이스 X)
 
 **`preview_start` 실패 시 (포트 점유 등):**
+- `preview_*` 도구가 세션에 없으면(클라우드 세션 등) 아래 재시도 없이 "browser 검증 skip — preview 도구 없음" 을 리포트 헤더에 적고 Step 4 로 진행한다. 화면을 확인하지 않았다는 사실을 완료로 적지 않는다.
 - `preview_list` 로 실행 중인 인스턴스 목록을 확인하고, 기존 serverId 가 있으면 재사용한다.
 - 기존 인스턴스도 없거나 재사용 불가 시 → "browser 검증 skip — preview_start 실패 (포트 점유 또는 기동 오류)" 를 리포트 헤더에 명시하고 Step 4 로 진행한다.
   (구체 fallback 절차는 `browser-scenarios.md` "고정 진입 절차" fallback 항목 참조)
@@ -278,7 +279,7 @@ c건 (code-reviewer 2 · doc-reviewer 1) — 목록은 싣지 않는다 (「P2 �
 - 빌드: ✅ Passed / ❌ Failed (`--branch` 또는 `--build` 시) / ⏭️ 단발 기본 — 스킵
 - schema 정합성 (마이그레이션 + ERD 산출물): ✅ Passed / ❌ Failed / ⏭️ DB schema 경로 변경 없음 — 스킵
 - harness-core 마커: ✅ 정본과 같음 / ⚠️ 낡음 (`루트 CLAUDE.md = … / 정본 = …`) / ⏭️ 마커 없음 — 스킵
-- browser 검증: ✅ 완료 (`--branch` + UI 변경 또는 핵심 흐름 소스 변경 — 핵심 흐름 F1 · F3 / 걸린 흐름 없음 / 표 없음) / ⏭️ 단발 기본 — 스킵 / ⏭️ UI · 핵심 흐름 소스 변경 없음 — 스킵 / ⏭️ browser-scenarios.md 없음 — 스킵 / ⏭️ preview_start 실패 — 스킵
+- browser 검증: ✅ 완료 (`--branch` + UI 변경 또는 핵심 흐름 소스 변경 — 핵심 흐름 F1 · F3 / 걸린 흐름 없음 / 표 없음) / ⏭️ 단발 기본 — 스킵 / ⏭️ UI · 핵심 흐름 소스 변경 없음 — 스킵 / ⏭️ browser-scenarios.md 없음 — 스킵 / ⏭️ preview_start 실패 — 스킵 / ⏭️ preview 도구 없음 — 스킵
 - `code-reviewer`: ✅ 완료 / ⏭️ `--skip-code-review` 사용자 명시 스킵
 - REVIEW.md 트리거: R2 · R5 / 없음 / 해당 없음 (파일 없음) / 해당 없음 (origin/main ref 없음) / ⏭️ code-reviewer 미호출 — 스킵 (code-reviewer 결과 그대로, fetch 실패 문구가 있으면 덧붙임 — `references/review-checklist.md`)
 - `security-reviewer`: ✅ 완료 / ⏭️ 단발 기본 — 스킵 / ⏭️ 코드 변경 없음 — 스킵
