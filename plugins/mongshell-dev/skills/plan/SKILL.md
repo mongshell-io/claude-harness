@@ -13,6 +13,8 @@ milestone 단위 multi-issue 사이클의 오케스트레이션 진입점. `gh i
 
 > **컨텍스트가 압축된 뒤 이어 갈 때** — 압축 뒤에는 이 본문의 앞부분만 컨텍스트에 다시 붙는다. 사이클 중간에 압축을 거쳤으면 `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md` 와 상태 파일(`/tmp/plan-<저장소 폴더명>-state.md` — Step 3 이 만든다)을 다시 읽고, 기록의 마지막 줄 다음부터 이어 간다. 지금이 몇 번째 라운드 · iteration 인지는 기억이 아니라 상태 파일로 센다.
 
+> **gh 명령이 GraphQL 403 으로 거부되면** (클라우드 세션) `${CLAUDE_PLUGIN_ROOT}/references/github-rest.md` 를 읽고 그 목록의 REST 호출로 바꿔 부른다. 거부되지 않으면 읽지 않는다.
+
 ## 언제 호출하는가
 
 - `/plan v0.8.0` · `/plan "<테마 제목>"` 같은 명시 호출 (milestone 인자 권장 — 제목이 버전형이든 테마형이든 프로젝트 관행대로)
@@ -24,12 +26,12 @@ milestone 단위 multi-issue 사이클의 오케스트레이션 진입점. `gh i
 
 ### Step 0: 사전 확인
 
-- `gh auth status` 로 인증 상태 확인. 미인증이면 `gh auth login` 안내 후 stop.
+- `gh auth status >/dev/null 2>&1 || gh api 'repos/{owner}/{repo}' --silent` 로 인증 상태 확인 (클라우드 세션은 토큰이 유효해도 앞 명령이 실패해 뒤 명령으로 가린다). 둘 다 실패하면 `gh auth login` 안내 후 stop.
 - 인자 파싱:
   - `/plan <milestone>` → milestone 직접 지정, Step 1 로 진행
   - `/plan` (인자 없음) → `gh api repos/{owner}/{repo}/milestones --jq '.[] | {number, title}'` 로 open 마일스톤을 직접 조회한다 (이슈 경유 역산은 limit 절단·빈 마일스톤 미검출·closed 혼입이 있어 금지). 하나면 그것으로 진행한다. 여럿이면 어느 것을 먼저 할지는 사용자의 우선순위 판단이므로 목록과 추천 하나를 내고 고르게 한다.
   - milestone 자체가 없으면 `gh issue list --label next` 결과를 후보로 제시하고 "milestone 부여 여부는 사용자 결정입니다" 안내 후 stop. `/plan` 은 milestone 기반으로만 사이클을 운영한다.
-- 마일스톤 브랜치: 기본 브랜치에 있으면 `cycle/<slug>` 브랜치를 만들어 옮긴다. 이미 다른 작업 브랜치면 그대로 쓰고 브랜치 이름만 알린다 — 묻지 않는다.
+- 마일스톤 브랜치: 세션이 작업 브랜치를 지정했으면(클라우드 세션) 그 브랜치를 쓴다. 아니고 기본 브랜치에 있으면 `cycle/<slug>` 브랜치를 만들어 옮긴다. 이미 다른 작업 브랜치면 그대로 쓰고 브랜치 이름만 알린다 — 묻지 않는다.
 
 ### Step 1: 대상 이슈 수집
 

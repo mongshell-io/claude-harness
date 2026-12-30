@@ -10,6 +10,8 @@ description: >-
 
 GitHub PR 생성의 단일 진입점. 브랜치명(1순위) 또는 커밋 메시지(보조)에서 `Closes #N` 을 자동 검출하고 PR 을 만든다. Summary / Test plan / Risk / How to revert 는 사용자가 자유 작성하고, QA 발견 요약은 `/qa --branch` marker 내용을 그대로 싣는다.
 
+> **gh 명령이 GraphQL 403 으로 거부되면** (클라우드 세션) `${CLAUDE_PLUGIN_ROOT}/references/github-rest.md` 를 읽고 그 목록의 REST 호출로 바꿔 부른다. 거부되지 않으면 읽지 않는다.
+
 ## 언제 호출하는가
 
 - 명시 호출: "/pr", "PR 만들자", "pull request"
@@ -18,6 +20,7 @@ GitHub PR 생성의 단일 진입점. 브랜치명(1순위) 또는 커밋 메시
 
 ## 브랜치 규약 (본 스킬이 단일 권위)
 
+- **세션이 작업 브랜치를 지정했으면 그 이름이 우선한다.** 클라우드 세션처럼 push 할 브랜치를 세션 지시가 정해 둔 경우, 아래 이름 규약을 적용하지 않고 리네임도 하지 않는다 — 다른 이름으로는 push 가 허용되지 않는다.
 - **한 worktree = 한 브랜치.** 이름은 **첫 push 전에** 최종 이름으로 확정하고 push 뒤에는 바꾸지 않는다 — 원격에 옛 이름 브랜치가 남고, 이미 열린 PR 은 head 를 잃는다.
 - 단발 이슈: `(feat|fix|chore|refactor|docs|ci)/issue-N-<slug>`. 연관 이슈 동시 처리 시 `-N-M-` 형태 허용.
   - **`docs/`** = 문서 파일만 바꾸는 작업, **`ci/`** = CI·워크플로(`.github/**`)만 바꾸는 작업. 코드가 한 줄이라도 섞이면 `chore/`·`fix/` 등을 쓴다.
@@ -38,9 +41,9 @@ GitHub PR 생성의 단일 진입점. 브랜치명(1순위) 또는 커밋 메시
     사용자가 호출 시점에 "qa 건너뛰어/skip" 을 미리 말했을 때만 건너뛰고, 아래 "QA marker 없음" 라인을 본문에 넣는다.
   - 비고: `/tmp` 는 재부팅 시 휘발되어 파일이 사라진다. 이때 안전한 방향(재검증 권고)으로 폴백된다.
 - 현재 브랜치 = `main` → "feature 브랜치에서 호출해 주세요"
-- 브랜치명이 `^claude/` 또는 `^worktree-` (auto-worktree 패턴 — 앱 세션은 `claude/<이름>`, `--worktree` 와 서브에이전트 격리 worktree 는 `worktree-<이름>`) → **묻지 않고** 아래 "브랜치 규약" 이름으로 `git branch -m` 한 뒤 진행한다 (예: `chore/issue-N-<slug>`, 사이클이면 `cycle/<slug>`). 이미 push 된 브랜치면 리네임하지 않고 stop + 안내. (위 "브랜치 규약").
+- 브랜치명이 `^claude/` 또는 `^worktree-` (auto-worktree 패턴 — 앱 세션은 `claude/<이름>`, `--worktree` 와 서브에이전트 격리 worktree 는 `worktree-<이름>`) → 세션이 지정한 작업 브랜치면 그대로 진행한다. 아니면 **묻지 않고** 아래 "브랜치 규약" 이름으로 `git branch -m` 한 뒤 진행한다 (예: `chore/issue-N-<slug>`, 사이클이면 `cycle/<slug>`). 이미 push 된 브랜치면 리네임하지 않고 stop + 안내. (위 "브랜치 규약").
 - `git status` 결과 dirty → status 출력 + "commit 먼저"
-- `gh auth status` 미인증 → "`gh auth login` 후 재호출"
+- `gh auth status >/dev/null 2>&1 || gh api 'repos/{owner}/{repo}' --silent` 실패 (미인증 — 클라우드 세션은 토큰이 유효해도 앞 명령이 실패해 뒤 명령으로 가린다) → "`gh auth login` 후 재호출"
 - `gh pr list --head <branch>` 결과 있음 → 기존 PR URL 안내
 
 push 처리 로직:
@@ -68,6 +71,8 @@ CLOSES_LOG=$(git log @{u}..HEAD --pretty=format:%B 2>/dev/null)
 # fallback: 최근 5개 (다른 브랜치 커밋 포함 가능)
 printf '%s\n' "$CLOSES_LOG" | grep -iE '^closes' | grep -oE '#[0-9]+' | head -1
 ```
+
+세션이 지정한 브랜치는 이름에 이슈 번호가 없다 — 이번 작업이 다룬 이슈를 세션이 알고 있으면 그 번호를 쓴다.
 
 미발견 시 조용히 `Closes` 라인 없이 진행. 사용자 prompt X.
 

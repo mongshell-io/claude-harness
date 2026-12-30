@@ -13,6 +13,8 @@ argument-hint: "[등록할 일]"
 
 사용자의 요청을 받아 코드베이스를 조사하고 GitHub issue 를 생성하는 단일 진입점.
 
+> **gh 명령이 GraphQL 403 으로 거부되면** (클라우드 세션) `${CLAUDE_PLUGIN_ROOT}/references/github-rest.md` 를 읽고 그 목록의 REST 호출로 바꿔 부른다. 거부되지 않으면 읽지 않는다.
+
 ## 언제 호출하는가
 
 - "이거 기능 추가하고 싶어", "이 버그 등록해", "TODO 이슈로 남겨줘" 등 backlog 에 등록할 의도를 표현할 때
@@ -153,7 +155,7 @@ EOF
 ## 예외 처리
 
 - **중복 이슈 발견**: 같은 일이면 링크 제시 + 진행 여부 확인, 일부만 겹치면 링크만 걸고 진행
-- **`gh auth` 미인증**: `gh auth login` 안내
+- **`gh` 미인증** (`gh auth status >/dev/null 2>&1 || gh api 'repos/{owner}/{repo}' --silent` 실패): `gh auth login` 안내
 - **Explore agent 가 관련 코드 없음 응답**: "관련 구현이 아직 없는 새 영역" 이라고 본문에 적고 그대로 만든다(묻지 않는다). 관련 파일 섹션은 비워둠.
 
 ## 컨벤션

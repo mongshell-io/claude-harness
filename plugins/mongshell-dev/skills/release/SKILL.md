@@ -11,6 +11,8 @@ argument-hint: "[vX.Y.Z]"
 
 origin/main 읽기 전용 태깅의 단일 진입점. git tag + GitHub Release + milestone close 를 한 번의 호출로 일괄 실행한다. 이 스킬 밖에서 `git tag` · `gh release create` · milestone close 를 직접 실행하지 않는다.
 
+> **gh 명령이 GraphQL 403 으로 거부되면** (클라우드 세션) `${CLAUDE_PLUGIN_ROOT}/references/github-rest.md` 를 읽고 그 목록의 REST 호출로 바꿔 부른다. 거부되지 않으면 읽지 않는다.
+
 ## 언제 호출하는가
 
 - `/release vX.Y.Z` 같은 명시 호출
@@ -60,6 +62,7 @@ origin/main 읽기 전용 태깅의 단일 진입점. git tag + GitHub Release +
       ```
     - `^cycle/` 브랜치가 하나라도 있으면 → **MAJOR (Y) bump** 제안. 예: 2.4.0 → 2.5.0
     - 전부 /pr 브랜치 규약의 단발 이슈 패턴(`^[a-z]+/issue-` — 접두 목록의 권위는 /pr) 이면 → **MINOR (Z) bump** 제안. 예: 2.4.0 → 2.4.1
+    - `^cycle/` 는 없고 `^claude/`(클라우드 세션이 지정한 브랜치)가 섞여 있으면 → 이름으로는 사이클인지 단발인지 알 수 없다. 추론하지 않고 그 PR 번호 · 제목을 보여 주며 사용자에게 버전을 질문한다.
     - PR 번호가 하나도 추출되지 않거나 `gh pr view` 조회 실패 → 추론하지 않고 사용자에게 버전을 질문 (폴백).
     - **PROJECT (X) bump 은 자동 제안하지 않는다** (사용자가 명시할 때만).
   - 제안 형식: `vX.Y.Z 제안 — <이유>. 다른 버전이면 알려주세요.` 사용자가 응답한 버전이 추론보다 우선한다.
@@ -284,7 +287,7 @@ gh api -X PATCH repos/{owner}/{repo}/milestones/{N} -f state=closed
 | 현재 브랜치에 origin/main 에 없는 커밋 존재 | `git diff origin/main..HEAD --stat` 이 비면 squash 잔상으로 통과. diff 있으면 warn + "PR 머지 후 릴리스 권장" 안내 + confirm 대기 (취소 시 stop) |
 | origin/main 이 계획 제시 후 이동 (Step 4 SHA 핀 가드) | stop + 새 커밋 목록 제시 — (a) Step 1b 복귀(게이트 B 재실행)·Step 2 노트 재조립·Step 3 재confirm 또는 (b) 중단. soft-skip 우회 없음 |
 | milestone open issue 존재 | confirm 게이트 (1: 마일스톤 제거 후 진행 / 2: 중단 / 3: 그대로 진행) |
-| `gh auth` 미인증 | `gh auth login` 안내 |
+| `gh` 미인증 (`gh auth status` 와 `gh api 'repos/{owner}/{repo}' --silent` 가 모두 실패) | `gh auth login` 안내 |
 | tag 이미 존재 | stop |
 | `push origin vX.Y.Z` 거부 (중복 tag) | fetch → tag max 재계산 → 해당 버전 이미 존재 시 "다른 세션이 이미 릴리스함" stop |
 | `gh release create` "already exists" | 정상으로 간주하고 계속 진행 |
